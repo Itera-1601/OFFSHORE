@@ -13,6 +13,7 @@ export interface Merc {
   recruitUntil: number; // 捕虜の勧誘が終わる時刻（0なら傭兵）
   fromPrisoner: boolean;
   desertRisk: number; // 1 に達すると脱走
+  exp?: number; // 任務の経験（10ごとに戦闘力 +1）
 }
 
 export const DEPT_NAME: Record<Dept, string> = {

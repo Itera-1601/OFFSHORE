@@ -2,7 +2,7 @@ import './ops.css';
 import { useState } from 'react';
 import { busyMercs } from '../core/game';
 import { TRUST_NAME, trustTier } from '../core/people';
-import { GUNS, GUN_IDS, TRAIT_DESC, TRAIT_NAME, battleStats, mark, soldierOf, type GunId } from '../core/ops/gear';
+import { GUNS, GUN_IDS, ROLE_OF, TRAIT_DESC, TRAIT_NAME, battleStats, mark, soldierOf, type GunId } from '../core/ops/gear';
 import {
   AREAS, AREA_NAME, AREA_W, MEDKIT_WEIGHT, OBJECTIVE_DESC, OBJECTIVE_NAME, STATE_NAME, WORLD_H, WORLD_W,
   candidates, carryCap, loadBlocker, loadWeight, healBlocker, hideBlocker, objectiveOf, rescueBlocker, type Fighter, type Sortie,
@@ -95,8 +95,9 @@ function Prep({ snap }: { snap: Snapshot }) {
                     ))}
                   </div>
                   <span className="good" style={{ fontSize: 12 }}>
-                    {g.name} 近{mark(g.range[0])}中{mark(g.range[1])}遠{mark(g.range[2])}・HP {bs.hp}・命中×{bs.acc.toFixed(2)}
+                    【{ROLE_OF[p.gun]}】{g.name} 近{mark(g.range[0])}中{mark(g.range[1])}遠{mark(g.range[2])}・HP {bs.hp}・命中×{bs.acc.toFixed(2)}
                   </span>
+                  <span className="sub">{g.desc}</span>
                 </div>
               );
             })}
@@ -212,7 +213,8 @@ function Unit({ f, so, selected }: { f: Fighter; so: Sortie; selected?: boolean 
     return (
       <div className={`foe ${f.kind}`} style={{ left: f.x, top: f.y }}>
         {f.kind !== 'grunt' && <span className="fname">{f.name}</span>}
-        <span className="fbody" style={{ width: size, height: size }}>{GUNS[f.gun].short.slice(0, 1)}</span>
+        <span className="fbody" style={{ width: size, height: size, opacity: f.suppressedUntil > so.t ? 0.5 : 1 }}>{GUNS[f.gun].short.slice(0, 1)}</span>
+        {f.suppressedUntil > so.t && <span className="supp">制圧</span>}
         <span className="hp" style={{ width: size + 6 }}><span style={{ width: `${(f.hp / f.maxHp) * 100}%`, background: '#ff6b5b' }} /></span>
       </div>
     );
@@ -299,7 +301,11 @@ function Battle({ so, snap }: { so: Sortie; snap: Snapshot }) {
               onClick={() => store.soSelect(a.id)} disabled={a.state === 'dead' || a.state === 'out'}>
               <span className="row">
                 <b>{a.name}</b>
-                <small>{GUNS[a.gun].short}</small>
+                <small>{ROLE_OF[a.gun]}・{GUNS[a.gun].short}</small>
+              </span>
+              <span className="row">
+                <small className="amber">戦闘力 {a.power}</small>
+                <small>撃破 <span className="amber" style={{ fontSize: 15 }}>{a.kills}</span></small>
               </span>
               {down ? (
                 <span className="rescue">
@@ -336,16 +342,32 @@ function Summary({ snap }: { snap: Snapshot }) {
   const head = s.result === 'success' ? '任務成功' : s.result === 'fail' ? '任務失敗' : '撤退';
   return (
     <div className="overlay">
-      <div className="box">
-        <span style={{ fontSize: 22 }} className={s.result === 'success' ? 'good' : s.result === 'fail' ? 'bad' : 'amber'}>{head}</span>
-        <span style={{ fontSize: 16 }}>{s.title}</span>
-        <span>撃破 <b className="amber">{s.kills}</b>・使った弾薬 {s.ammoUsed}・使った救急キット {s.medkitsUsed}</span>
-        <span className="muted">
-          手に入れたもの：
-          {Object.entries(s.gained).filter(([k]) => k !== 'ammo').map(([k, v]) => `${resName(k as never)} +${v}`).join('・') || 'なし'}
+      <div className="box" style={{ minWidth: 640 }}>
+        <span style={{ fontSize: 22 }} className={s.result === 'success' ? 'good' : s.result === 'fail' ? 'bad' : 'amber'}>{head}　<span style={{ fontSize: 15, color: '#e6edf3' }}>{s.title}</span></span>
+        <span>撃破 <b className="amber">{s.kills}</b>・使った弾薬 {s.ammoUsed}・使った救急キット {s.medkitsUsed}　
+          <span className="muted">
+            {Object.entries(s.gained).filter(([k]) => k !== 'ammo' && k !== 'medkit').map(([k, v]) => `${resName(k as never)} +${v}`).join('・') || ''}
+          </span>
         </span>
+        <table className="res">
+          <thead>
+            <tr><th>隊員</th><th>武器</th><th>撃破</th><th>命中率</th><th>与えた</th><th>受けた</th><th>戦闘力</th></tr>
+          </thead>
+          <tbody>
+            {s.members.map((m) => (
+              <tr key={m.name} className={m.state === 'dead' ? 'dead' : ''}>
+                <td>{m.mvp && <span className="mvp">MVP</span>}{m.name}{m.state === 'dead' ? '（戦死）' : m.state === 'out' || m.state === 'down' ? '（負傷）' : ''}</td>
+                <td>{GUNS[m.gun].short}</td>
+                <td className="amber">{m.kills}</td>
+                <td>{Math.round(m.hitRate * 100)}%</td>
+                <td>{m.dmgDealt}</td>
+                <td>{m.dmgTaken}</td>
+                <td>{m.state === 'dead' ? '—' : m.powerAfter > m.powerBefore ? <span className="good">{m.powerBefore}→{m.powerAfter}</span> : m.powerBefore}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
         {s.recruits > 0 && <span className="good">捕虜を1人連れ帰った（人材タブで勧誘中）</span>}
-        {s.injured.length > 0 && <span className="amber">負傷：{s.injured.join('・')}</span>}
         {s.dead.length > 0 && <span className="bad">戦死：{s.dead.join('・')}</span>}
         <button type="button" className="btn primary big" onClick={() => store.opClose()}>本部へ戻る</button>
       </div>

@@ -21,18 +21,28 @@ export interface Gun {
   /** 弾倉の弾数とリロード秒数 */
   mag: number;
   reload: number;
+  /** 戦うときに取りたい敵との距離 */
+  pref: number;
   desc: string;
 }
 
 export const GUNS: Record<GunId, Gun> = {
-  hg: { id: 'hg', name: 'ハンドガン', short: '拳銃', range: [0.75, 0.35, 0.15], dmg: 9, rof: 1.2, coverDmg: 1, speed: 1.05, ammo: 0.03, mag: 12, reload: 1.6, desc: '軽い。近距離向け。弾をほとんど使わない' },
-  smg: { id: 'smg', name: 'サブマシンガン', short: 'SMG', range: [0.75, 0.55, 0.15], dmg: 6, rof: 3, coverDmg: 1, speed: 1, ammo: 0.05, mag: 30, reload: 2.2, desc: '軽くて連射が速い。遠くには当たらない' },
-  sg: { id: 'sg', name: 'ショットガン', short: '散弾', range: [0.9, 0.35, 0.15], dmg: 22, rof: 0.7, coverDmg: 3, speed: 0.95, ammo: 0.07, mag: 6, reload: 3.2, desc: '近いと一撃が重い。突撃向け' },
-  ar: { id: 'ar', name: 'アサルトライフル', short: '小銃', range: [0.55, 0.75, 0.35], dmg: 9, rof: 2, coverDmg: 1.5, speed: 0.95, ammo: 0.05, mag: 30, reload: 2.6, desc: 'どの距離でも使える' },
-  mg: { id: 'mg', name: '機関銃', short: '機関銃', range: [0.55, 0.55, 0.55], dmg: 8, rof: 4, coverDmg: 4, speed: 0.75, ammo: 0.07, mag: 80, reload: 5.5, desc: '遮蔽物をよく壊す。重くて弾を多く使う' },
-  sr: { id: 'sr', name: '狙撃銃', short: '狙撃', range: [0.15, 0.55, 0.9], dmg: 40, rof: 0.4, coverDmg: 2, speed: 0.9, ammo: 0.08, mag: 5, reload: 3.8, desc: '遠くの敵によく当たる。近いと当たらない' },
+  hg: { id: 'hg', name: 'ハンドガン', short: '拳銃', range: [0.75, 0.35, 0.15], dmg: 10, rof: 1.4, coverDmg: 1, speed: 1.15, ammo: 0.02, mag: 12, reload: 1.2, pref: 200,
+    desc: '軽くて足が速い。弾をほとんど使わない。威力は低い' },
+  smg: { id: 'smg', name: 'サブマシンガン', short: 'SMG', range: [0.8, 0.5, 0.12], dmg: 7, rof: 3.5, coverDmg: 1, speed: 1.1, ammo: 0.05, mag: 30, reload: 2, pref: 190,
+    desc: '前に出て近くの敵を連射で倒す。防弾ベストで被弾が少ない。遠くには当たらない' },
+  sg: { id: 'sg', name: 'ショットガン', short: '散弾', range: [0.9, 0.3, 0.08], dmg: 26, rof: 0.8, coverDmg: 3, speed: 1, ammo: 0.08, mag: 6, reload: 3, pref: 140,
+    desc: '最前線に出て近くの敵をまとめて撃ち倒す（周りにも当たる）。防弾ベストで被弾が少ない' },
+  ar: { id: 'ar', name: 'アサルトライフル', short: '小銃', range: [0.5, 0.7, 0.35], dmg: 10, rof: 2, coverDmg: 1.5, speed: 0.95, ammo: 0.05, mag: 30, reload: 2.4, pref: 340,
+    desc: '中くらいの距離で戦う。どの距離でもそこそこ使える' },
+  mg: { id: 'mg', name: '機関銃', short: '機関銃', range: [0.45, 0.4, 0.35], dmg: 8, rof: 4.5, coverDmg: 4, speed: 0.7, ammo: 0.11, mag: 80, reload: 5.5, pref: 420,
+    desc: '後ろから弾をばらまき、撃った敵の連射を下げる（制圧）。命中は低め。弾を大量に使い、足が遅い' },
+  sr: { id: 'sr', name: '狙撃銃', short: '狙撃', range: [0.1, 0.45, 0.9], dmg: 50, rof: 0.35, coverDmg: 2, speed: 0.9, ammo: 0.15, mag: 5, reload: 3.6, pref: 540,
+    desc: '一番後ろから一撃で倒す。遮蔽物の陰の敵にも効く。近いと当たらない' },
 };
 export const GUN_IDS = Object.keys(GUNS) as GunId[];
+/** 武器で決まる立ち位置 */
+export const ROLE_OF: Record<GunId, string> = { sg: '前衛', smg: '前衛', hg: '中衛', ar: '中衛', mg: '後衛', sr: '後衛' };
 
 /** 距離の帯（近・中・遠）の境目 */
 export const BAND_NEAR = 220;
@@ -92,6 +102,9 @@ function hash(n: number) {
   return x >>> 0;
 }
 
+/** 任務で積んだ経験による伸び（最大 +30） */
+export const growthOf = (m: Merc) => Math.min(30, Math.floor((m.exp ?? 0) / 10));
+
 export interface SoldierStats {
   power: number; // 戦闘力
   traits: TraitId[];
@@ -101,7 +114,7 @@ export interface SoldierStats {
 export function soldierOf(m: Merc): SoldierStats {
   const h = hash(m.id + 7);
   // 戦闘の適性で大きく差がつく（新人 25 前後〜ベテラン 80 前後）
-  const power = Math.round(12 + m.apt.combat * 13 + (h % 13) - 6 + Math.min(8, m.trust / 12));
+  const power = Math.round(12 + m.apt.combat * 13 + (h % 13) - 6 + Math.min(8, m.trust / 12) + growthOf(m));
   const traits: TraitId[] = [TRAIT_IDS[h % TRAIT_IDS.length]];
   if (m.apt.combat >= 4) {
     const t2 = TRAIT_IDS[(h >>> 8) % TRAIT_IDS.length];

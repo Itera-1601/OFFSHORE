@@ -1,6 +1,6 @@
 import { headcount, mercCapacity } from '../core/game';
 import { TRUST_NAME, isInjured, isRecruited, trustTier } from '../core/people';
-import { TRAIT_DESC, TRAIT_NAME, battleStats, soldierOf } from '../core/ops/gear';
+import { TRAIT_DESC, TRAIT_NAME, battleStats, growthOf, soldierOf } from '../core/ops/gear';
 import type { Snapshot } from '../store';
 import { fmtTime } from './format';
 
@@ -37,6 +37,7 @@ export function PeopleView({ snap }: { snap: Snapshot }) {
                     </b>
                     <small className="apts">
                       <span className="hi">戦闘力 {st.power}</span>
+                      {growthOf(m) > 0 && <span className="good">（経験で +{growthOf(m)}）</span>}
                       <span>{st.traits.map((t) => TRAIT_NAME[t]).join('・')}</span>
                     </small>
                   </span>
@@ -69,7 +70,7 @@ export function PeopleView({ snap }: { snap: Snapshot }) {
           <dt>勧誘中</dt><dd>{recruiting}人</dd>
         </dl>
         <h2>戦闘力</h2>
-        <p className="desc">HP・命中・足の速さがまとめて上がる。数字は小銃を持ったときのもの。</p>
+        <p className="desc">HP・命中・一発の威力・足の速さがまとめて上がる。任務で敵を倒すほど経験がたまり、少しずつ伸びる（最大 +30）。数字は小銃を持ったときのもの。</p>
         <h2>特性</h2>
         <p className="desc">1人に1〜2個。俊足・精密・即応・頑丈・隠密上手・目がいい・指揮。それぞれの効果は一覧に書いてある。</p>
         <h2>信頼度</h2>

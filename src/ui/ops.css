@@ -181,3 +181,10 @@
 .ops .act:disabled small { color: #8aa0b5; }
 
 .ops .btn.step { min-width: 48px; min-height: 44px; padding: 0 6px; font-size: 15px; }
+
+.ops .supp { position: absolute; top: -12px; font-size: 9px; color: #ffb36b; white-space: nowrap; }
+.ops table.res { width: 100%; border-collapse: collapse; font-size: 14px; }
+.ops table.res th { font-weight: 400; color: #8aa0b5; font-size: 12px; text-align: left; padding: 2px 6px; border-bottom: 1px solid #2b4560; }
+.ops table.res td { padding: 4px 6px; border-bottom: 1px solid #1b2c3c; }
+.ops table.res tr.dead td { color: #5a6672; }
+.ops .mvp { font-size: 10px; background: #f2b33d; color: #0b1622; padding: 0 4px; margin-right: 4px; }
