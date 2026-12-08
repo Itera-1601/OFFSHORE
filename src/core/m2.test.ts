@@ -111,7 +111,7 @@ describe('出撃と結果', () => {
     const before = s.resources.funds;
     const res = applyBattle(s, m.id, {
       outcome: 'win', reason: '', time: 30,
-      survivors: [{ uid: 4, hp: 0.5 }], wrecked: [], lost: [{ uid: 5, weaponId: 'mt55' }],
+      survivors: [{ uid: 4, hp: 0.5 }], wrecked: [], lost: [{ uid: 5, weaponId: 'mt55' }], enemiesDestroyed: [],
       ammoUsed: 12, ammoLoaded: 30, fuel: 40,
     }, [{ uid: 4, loadout: {} }, { uid: 5, loadout: {} }], T0 + 1000);
     s = res.state;

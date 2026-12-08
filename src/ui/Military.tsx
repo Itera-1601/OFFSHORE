@@ -1,7 +1,9 @@
 import { isActive, unitLabel, type BUnit } from '../core/battle';
 import {
-  MIN_SORTIE_HP, levelOf, productionBlocker, productionTime, reconBlocker, sortieBlocker, sortieCost, squadLimit,
+  MIN_SORTIE_HP, analysisRequired, crewFor, hasBlueprint, intelBonus, levelOf, productionBlocker, productionTime,
+  reconBlocker, researchRate, sortieBlocker, sortieCost, squadLimit,
 } from '../core/game';
+import { TRUST_NAME, trustTier } from '../core/people';
 import {
   AMMO, BRANCH_NAME, GENERATIONS, TYPES, WEAPON, WEAPONS, powerOf, statsOf, totalShots, type AmmoKind, type Branch,
 } from '../core/military';
@@ -118,7 +120,7 @@ export function MissionsView({ snap }: { snap: Snapshot }) {
             <EnemyList m={selected} intel={intel} />
             {selected.kind === 'recon' ? (
               <>
-                <p className="kv">成功率 {Math.round(reconChance(selected, intel) * 100)}%・燃料 {RECON_FUEL}</p>
+                <p className="kv">成功率 {Math.round(reconChance(selected, intel, intelBonus(game, now)) * 100)}%・燃料 {RECON_FUEL}</p>
                 <button type="button" className="primary" disabled={!!reconBlocker(game, selected)} onClick={() => store.recon(selected.id)}>
                   偵察を出す
                 </button>
@@ -170,7 +172,8 @@ export function SquadView({ snap }: { snap: Snapshot }) {
   const m = game.missions.find((x) => x.id === ui.missionId);
   const picked = new Map(ui.squad.map((p) => [p.uid, p]));
   const cost = sortieCost(game, ui.squad);
-  const blocker = sortieBlocker(game, m, ui.squad);
+  const blocker = sortieBlocker(game, m, ui.squad, snap.now);
+  const crew = crewFor(game, ui.squad.length, snap.now);
   const power = ui.squad.reduce((s, p) => {
     const u = game.units.find((x) => x.uid === p.uid);
     return s + (u ? powerOf(u.weaponId, u.hp) : 0);
@@ -246,6 +249,14 @@ export function SquadView({ snap }: { snap: Snapshot }) {
             {cost.fuel} / {fmtNum(game.resources.fuel)}
           </dd>
         </dl>
+        {crew.length > 0 && (
+          <>
+            <h2>乗員（戦闘適性の高い順）</h2>
+            <p className="eff">
+              {crew.map((c) => `${c.name}（戦${c.apt.combat}・${TRUST_NAME[trustTier(c.trust)]}）`).join('、')}
+            </p>
+          </>
+        )}
         <p className="desc">使わなかった弾薬は戻ってくる。弾が尽きた兵器は攻撃力が大きく落ちる。</p>
         <button type="button" className="primary" disabled={!!blocker} onClick={() => store.sortie()}>
           出撃
@@ -262,6 +273,8 @@ export function WeaponsView({ snap }: { snap: Snapshot }) {
   const groups = new Map<string, OwnedUnit[]>();
   for (const u of game.units) groups.set(u.weaponId, [...(groups.get(u.weaponId) ?? []), u]);
   const arsenal = levelOf(game, 'arsenal');
+  const lab = levelOf(game, 'lab');
+  const analyzing = Object.keys(game.analysis).filter((id) => !hasBlueprint(game, id));
   return (
     <>
       <section className="center">
@@ -297,6 +310,36 @@ export function WeaponsView({ snap }: { snap: Snapshot }) {
         </ul>
       </section>
       <aside className="panel">
+        <h1>解析</h1>
+        {lab < 1 ? (
+          <p className="reason">研究棟を建てると、鹵獲した兵器を解析して設計図にできる。</p>
+        ) : (
+          <p className="desc">研究棟 Lv{lab}・研究開発班 +{researchRate(game, now).toFixed(2)}/時。鹵獲すると1つ進む。</p>
+        )}
+        {analyzing.length === 0 && <p className="desc">鹵獲したT2兵器がここに並ぶ。回収任務だと鹵獲しやすい。</p>}
+        <ul className="buildlist">
+          {analyzing.map((id) => {
+            const need = analysisRequired(game, id);
+            const p = Math.min(need, game.analysis[id] ?? 0);
+            const on = game.analysisTarget === id;
+            return (
+              <li key={id}>
+                <div className="row">
+                  <b>{WEAPON[id].name}</b>
+                  <small>
+                    {p.toFixed(1)} / {need}
+                  </small>
+                </div>
+                <div className="bar">
+                  <div style={{ width: `${(p / need) * 100}%` }} />
+                </div>
+                <button type="button" className={`small${on ? ' on' : ''}`} aria-pressed={on} onClick={() => store.analyze(on ? null : id)}>
+                  {on ? '研究開発班が解析中' : '研究開発班に解析させる'}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
         <h1>兵器工廠</h1>
         {arsenal < 1 ? (
           <p className="reason">兵器工廠を建てると、兵器を量産できる。基地タブで空き甲板に建てよう。</p>
@@ -313,13 +356,13 @@ export function WeaponsView({ snap }: { snap: Snapshot }) {
           </div>
         )}
         <ul className="buildlist">
-          {WEAPONS.map((w) => {
+          {WEAPONS.filter((w) => hasBlueprint(game, w.id)).map((w) => {
             const blocker = productionBlocker(game, w.id);
             return (
               <li key={w.id}>
                 <div className="row">
                   <b>{w.name}</b>
-                  <small>{w.producible ? fmtDuration(productionTime(w.id)) : w.gen}</small>
+                  <small>{w.gen}・{fmtDuration(productionTime(w.id, game, now))}</small>
                 </div>
                 {w.cost && (
                   <div className="cost">
@@ -423,7 +466,10 @@ export function ResultModal({ game }: { game: GameState }) {
         <p className="kv">
           弾薬 -{r.ammoUsed}・燃料 -{r.fuel}（残り 弾薬 {fmtNum(game.resources.ammo)}・燃料 {fmtNum(game.resources.fuel)}）
         </p>
+        {r.captured.length > 0 && <p className="kv good">鹵獲：{r.captured.join('、')}</p>}
+        {r.prisoners.length > 0 && <p className="kv good">捕虜：{r.prisoners.join('、')}（1時間で仲間になる）</p>}
         {r.wrecked.length > 0 && <p className="kv">大破（修理で戻る）：{r.wrecked.join('、')}</p>}
+        {r.injured.length > 0 && <p className="kv">負傷：{r.injured.join('、')}</p>}
         {r.lost.length > 0 && <p className="reason">全損：{r.lost.join('、')}</p>}
         <button type="button" className="primary" onClick={() => store.closeResult()}>
           基地に戻る

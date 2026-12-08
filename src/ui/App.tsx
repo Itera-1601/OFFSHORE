@@ -9,6 +9,7 @@ import { FACILITY, RESOURCES, type GameState, type Job, type Resources } from '.
 import { store, useStore, type Tab } from '../store';
 import { effectText } from './effects';
 import { BattleHUD, MissionsView, ResultModal, SquadView, WeaponsView } from './Military';
+import { PeopleView } from './People';
 import { fmtDuration, fmtNum, fmtTime, resColor, resName, signed } from './format';
 
 const TABS: { id: Tab; label: string; note: string }[] = [
@@ -16,13 +17,12 @@ const TABS: { id: Tab; label: string; note: string }[] = [
   { id: 'missions', label: '任務', note: '' },
   { id: 'squads', label: '部隊', note: '' },
   { id: 'weapons', label: '兵器', note: '' },
-  { id: 'people', label: '人材', note: '傭兵の一覧、配属、信頼度、捕虜の勧誘は M3 で実装します。' },
+  { id: 'people', label: '人材', note: '' },
 ];
 
 export function App() {
   const snap = useStore((s) => s);
   const { game, ui } = snap;
-  const tab = TABS.find((t) => t.id === ui.tab)!;
   if (ui.mode === 'battle') {
     return (
       <>
@@ -42,12 +42,7 @@ export function App() {
       {ui.tab === 'missions' && <MissionsView snap={snap} />}
       {ui.tab === 'squads' && <SquadView snap={snap} />}
       {ui.tab === 'weapons' && <WeaponsView snap={snap} />}
-      {ui.tab === 'people' && (
-        <div className="placeholder">
-          <h2>{tab.label}</h2>
-          <p>{tab.note}</p>
-        </div>
-      )}
+      {ui.tab === 'people' && <PeopleView snap={snap} />}
       <ResultModal game={game} />
       {ui.toast && (
         <div key={ui.toast.id} className={`toast${ui.toast.bad ? ' bad' : ''}`} role="status">
@@ -233,7 +228,7 @@ function Overview({ game }: { game: GameState }) {
         <dt>司令部</dt><dd>Lv{hqLevel(game)}</dd>
         <dt>甲板</dt><dd>{game.platforms.length} / {platformLimit(game)} 枚</dd>
         <dt>工事</dt><dd>{activeJobs(game)} / {BUILD_SLOTS} 件</dd>
-        <dt>傭兵</dt><dd>{game.mercs} / {mercCapacity(game)} 人</dd>
+        <dt>傭兵</dt><dd>{game.mercs.length} / {mercCapacity(game)} 人</dd>
       </dl>
       <h2>毎時の収支</h2>
       <dl className="stats">

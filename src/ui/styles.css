@@ -311,3 +311,17 @@ button:disabled { cursor: default; }
 .modal.lose h2 { color: #ff8f7a; }
 .modal h3 { margin: calc(4px * var(--u)) 0 0; font-weight: 400; font-size: calc(11.5px * var(--u)); color: var(--muted); }
 .modal p { margin: 0; }
+
+/* ---------- M3 ---------- */
+.badge.k-capture { background: #e8c547; }
+.merc { display: flex; align-items: center; gap: calc(8px * var(--u)); }
+.tag { margin-left: calc(6px * var(--u)); padding: 0 calc(4px * var(--u)); background: #5c1f1a; color: #ffd2c4; font-size: calc(10px * var(--u)); }
+.apts { display: flex; gap: calc(6px * var(--u)); }
+.apts .hi { color: var(--accent); }
+.depts { display: flex; flex-wrap: wrap; align-items: center; gap: calc(4px * var(--u)); margin-top: calc(4px * var(--u)); }
+.depts .small { min-width: calc(40px * var(--u)); }
+.small.on { border-color: var(--accent); color: var(--accent); background: var(--bg); }
+small.low, .low { color: #ff8f7a; font-size: calc(10.5px * var(--u)); }
+.good { color: #8fe39a; }
+.panel h1 + p, .panel .buildlist + h1 { margin-top: 0; }
+.panel .buildlist + h1 { margin-top: calc(6px * var(--u)); }

@@ -1,9 +1,13 @@
 import type { BattleReport } from './battle';
 import { hexKey, neighbors, type Hex } from './hex';
-import { WEAPON, loadoutCost, statsOf, type Loadout } from './military';
+import { ANALYSIS_REQ, ARSENAL_LV_FOR_GEN, WEAPON, loadoutCost, statsOf, type Loadout } from './military';
 import {
   BOARD_SIZE, MISSION_REFILL_MS, RECON_FUEL, generateMission, reconChance, type Mission,
 } from './missions';
+import {
+  DESERT_RISK_PER_HOUR, TRUST_ATK, TRUST_GAIN_PER_HOUR, TRUST_LOSS_HUNGRY_PER_HOUR, canFight, isInjured,
+  isRecruited, makeMerc, trustTier, type Dept, type Merc,
+} from './people';
 import { rng } from './rng';
 import {
   FACILITY, FACILITIES, RESOURCES, RESOURCE_IDS, emptyResources,
@@ -20,7 +24,7 @@ export function createInitialState(now: number): GameState {
   const res = emptyResources();
   Object.assign(res, { funds: 2000, fuel: 300, steel: 1200, electronics: 60, food: 400, ammo: 40 });
   const s: GameState = {
-    version: 2,
+    version: 3,
     resources: res,
     platforms: [
       { q: 0, r: 0, facility: { type: 'hq', level: 1 } },
@@ -28,13 +32,25 @@ export function createInitialState(now: number): GameState {
       { q: 1, r: 0, facility: { type: 'rig', level: 1 } },
       { q: -1, r: 1, facility: { type: 'farm', level: 1 } },
     ],
-    mercs: 6,
     lastTick: now,
     notices: [],
     noticeSeq: 0,
     ...m2Defaults(now),
+    ...m3Defaults(now, 6),
   };
   return s;
+}
+
+/** M3で増えた項目の初期値（M2以前のセーブ移行にも使う） */
+export function m3Defaults(now: number, mercCount: number) {
+  const mercs: Merc[] = [];
+  for (let i = 0; i < mercCount; i++) {
+    const m = makeMerc(i + 1, 1000 + i * 7919, false, now);
+    // 最初の傭兵は全員戦闘班で信頼度は普通以上
+    m.dept = 'combat';
+    mercs.push(m);
+  }
+  return { mercs, mercSeq: mercs.length, blueprints: [] as string[], analysis: {} as Record<string, number>, analysisTarget: null as string | null };
 }
 
 export const STARTING_UNITS = ['rifle_t1', 'rifle_t1', 'rpg_t1', 'mt55', 'mt55', 'za23'];
@@ -56,12 +72,36 @@ export function levelOf(s: GameState, type: FacilityId): number {
 export const hqLevel = (s: GameState) => levelOf(s, 'hq');
 export const platformLimit = (s: GameState) => 4 + 2 * hqLevel(s);
 export const mercCapacity = (s: GameState) => 6 + 4 * levelOf(s, 'barracks');
+export const headcount = (s: GameState) => s.mercs.length;
+
+// ---------- 部署 ----------
+const DEPT_FACILITY: Partial<Record<Dept, FacilityId>> = { research: 'lab', engineering: 'arsenal', intel: 'intel' };
+
+/** 部署の定員（戦闘班と待機は上限なし） */
+export function deptCap(s: GameState, d: Dept): number {
+  const f = DEPT_FACILITY[d];
+  return f ? levelOf(s, f) * 2 : Infinity;
+}
+
+export const deptMembers = (s: GameState, d: Dept) => s.mercs.filter((m) => m.dept === d);
+
+/** 部署の働き（負傷中と勧誘中は数えない）＝ 適性の合計 */
+export function deptPower(s: GameState, d: Exclude<Dept, 'none'>, now: number): number {
+  return deptMembers(s, d)
+    .filter((m) => isRecruited(m, now) && !isInjured(m, now))
+    .reduce((sum, m) => sum + m.apt[d], 0);
+}
+
+export const engineeringBonus = (s: GameState, now: number) => 1 + 0.1 * deptPower(s, 'engineering', now);
+export const researchRate = (s: GameState, now: number) => 0.02 * deptPower(s, 'research', now) * levelOf(s, 'lab');
+export const intelBonus = (s: GameState, now: number) => 0.02 * deptPower(s, 'intel', now);
 export const levelCap = (s: GameState, type: FacilityId) => (type === 'hq' ? 10 : hqLevel(s));
 export const activeJobs = (s: GameState) => s.platforms.filter((p) => p.job).length;
 export const squadLimit = (s: GameState) => Math.min(6, 3 + levelOf(s, 'helipad'));
 export const maxMissionStars = (s: GameState) => Math.min(5, 1 + hqLevel(s));
 export const REPAIR_PER_HOUR = 0.25;
-export const repairRate = (s: GameState) => REPAIR_PER_HOUR * Math.max(0.4, levelOf(s, 'arsenal'));
+export const repairRate = (s: GameState, now = s.lastTick) =>
+  REPAIR_PER_HOUR * Math.max(0.4, levelOf(s, 'arsenal')) * (1 + 0.05 * deptPower(s, 'engineering', now));
 
 export function countOf(s: GameState, type: FacilityId): number {
   return s.platforms.filter(
@@ -126,12 +166,12 @@ export function rates(s: GameState): Rates {
     for (const [k, v] of Object.entries(def.produces ?? {})) perHour[k as keyof Resources] += (v as number) * lv;
     for (const [k, v] of Object.entries(def.consumes ?? {})) perHour[k as keyof Resources] -= (v as number) * lv;
   }
-  perHour.food -= s.mercs * FOOD_PER_MERC_PER_HOUR;
+  perHour.food -= headcount(s) * FOOD_PER_MERC_PER_HOUR;
   return { perHour };
 }
 
 /** dtMs ぶん資源を進める（ミューテート） */
-function advance(s: GameState, dtMs: number) {
+function advance(s: GameState, dtMs: number, at: number) {
   if (dtMs <= 0) return;
   const dtH = dtMs / HOUR;
   const r = s.resources;
@@ -146,9 +186,28 @@ function advance(s: GameState, dtMs: number) {
     }
   }
   // 食料の消費
-  r.food = Math.max(0, r.food - s.mercs * FOOD_PER_MERC_PER_HOUR * dtH);
-  // 兵器の修理（工廠があると速い）
-  const rep = repairRate(s) * dtH;
+  r.food = Math.max(0, r.food - headcount(s) * FOOD_PER_MERC_PER_HOUR * dtH);
+  // 信頼度：食べられていれば上がり、飢えると下がる。不信が続くと脱走
+  const fed = r.food > 0;
+  for (const m of [...s.mercs]) {
+    if (!isRecruited(m, at)) continue;
+    m.trust = Math.max(0, Math.min(100, m.trust + (fed ? TRUST_GAIN_PER_HOUR : -TRUST_LOSS_HUNGRY_PER_HOUR) * dtH));
+    if (trustTier(m.trust) === 'distrust') {
+      m.desertRisk += DESERT_RISK_PER_HOUR * dtH * (fed ? 1 : 3);
+      if (m.desertRisk >= 1) {
+        s.mercs = s.mercs.filter((x) => x.id !== m.id);
+        notify(s, at, `${m.name} が脱走した`);
+      }
+    } else {
+      m.desertRisk = Math.max(0, m.desertRisk - DESERT_RISK_PER_HOUR * dtH);
+    }
+  }
+  // 研究開発班：選んだ兵器の解析を進める
+  if (s.analysisTarget && levelOf(s, 'lab') > 0) {
+    s.analysis[s.analysisTarget] = (s.analysis[s.analysisTarget] ?? 0) + researchRate(s, at) * dtH;
+  }
+  // 兵器の修理（工廠と整備班で速くなる）
+  const rep = repairRate(s, at) * dtH;
   for (const u of s.units) if (u.hp < 1) u.hp = Math.min(1, u.hp + rep);
   // 工廠：鋼材と電子部品から弾薬
   for (const p of s.platforms) {
@@ -200,16 +259,61 @@ export function tick(prev: GameState, now: number): GameState {
     const next = Math.min(prodDue, jobDue);
     const until = Number.isFinite(next) ? Math.max(t, next) : now;
     const dt = Math.min(until - t, budget);
-    advance(s, dt);
+    advance(s, dt, t + dt);
     budget -= dt;
     t = until;
     if (!Number.isFinite(next)) break;
     if (prodDue <= jobDue) completeProduction(s);
     else completeJob(s, due!);
   }
+  for (const m of s.mercs) {
+    if (m.recruitUntil > s.lastTick && m.recruitUntil <= now) notify(s, m.recruitUntil, `捕虜の ${m.name} が仲間になった`);
+  }
+  checkAnalysis(s, now);
   refreshMissions(s, now);
   s.lastTick = now;
   return s;
+}
+
+// ---------- 解析 ----------
+export function analysisRequired(s: GameState, weaponId: string): number {
+  const gen = WEAPON[weaponId].gen;
+  return Math.max(1, ANALYSIS_REQ[gen] - Math.floor(levelOf(s, 'lab') / 2));
+}
+
+export const hasBlueprint = (s: GameState, weaponId: string) =>
+  WEAPON[weaponId].gen === 'T1' || s.blueprints.includes(weaponId);
+
+function checkAnalysis(s: GameState, at: number) {
+  if (levelOf(s, 'lab') < 1) return;
+  for (const [id, p] of Object.entries(s.analysis)) {
+    if (s.blueprints.includes(id) || WEAPON[id].gen === 'T1') continue;
+    if (p >= analysisRequired(s, id)) {
+      s.blueprints.push(id);
+      if (s.analysisTarget === id) s.analysisTarget = null;
+      notify(s, at, `解析完了：${WEAPON[id].name} の設計図を手に入れた`);
+    }
+  }
+}
+
+export function setAnalysisTarget(prev: GameState, weaponId: string | null): GameState {
+  const s = structuredClone(prev);
+  s.analysisTarget = weaponId;
+  return s;
+}
+
+export function assignDept(prev: GameState, mercId: number, dept: Dept, now: number): Result {
+  const s = structuredClone(prev);
+  const m = s.mercs.find((x) => x.id === mercId);
+  if (!m) return { ok: false, reason: '傭兵がいない' };
+  if (!isRecruited(m, now)) return { ok: false, reason: '勧誘中' };
+  if (m.dept === dept) return { ok: true, state: s };
+  if (deptMembers(s, dept).length >= deptCap(s, dept)) {
+    const f = DEPT_FACILITY[dept];
+    return { ok: false, reason: f ? `${FACILITY[f].name}のレベルを上げると定員が増える` : '定員オーバー' };
+  }
+  m.dept = dept;
+  return { ok: true, state: s };
 }
 
 function completeProduction(s: GameState) {
@@ -311,6 +415,10 @@ export function fastForward(prev: GameState, ms: number, now: number): GameState
       p.job.endAt -= ms;
     }
   }
+  for (const m of s.mercs) {
+    if (m.injuredUntil) m.injuredUntil -= ms;
+    if (m.recruitUntil) m.recruitUntil -= ms;
+  }
   if (s.production) {
     s.production.startAt -= ms;
     s.production.endAt -= ms;
@@ -324,13 +432,15 @@ export const buildableFacilities = () => FACILITIES.filter((f) => f.buildable);
 export { RESOURCE_IDS };
 
 // ---------- M2：兵器の生産 ----------
-export const productionTime = (weaponId: string) => (WEAPON[weaponId].timeSec ?? 60) * 1000;
+export const productionTime = (weaponId: string, s?: GameState, now = Date.now()) =>
+  Math.round(((WEAPON[weaponId].timeSec ?? 60) * 1000) / (s ? engineeringBonus(s, now) : 1));
 
 export function productionBlocker(s: GameState, weaponId: string): string | null {
   const w = WEAPON[weaponId];
-  if (!w.producible) return '設計図がない（M3で鹵獲）';
+  if (!hasBlueprint(s, weaponId)) return '設計図がない（鹵獲して解析）';
   const arsenal = levelOf(s, 'arsenal');
   if (arsenal < 1) return '兵器工廠が必要';
+  if (arsenal < ARSENAL_LV_FOR_GEN[w.gen]) return `${w.gen}は兵器工廠Lv${ARSENAL_LV_FOR_GEN[w.gen]}が必要`;
   if (s.production) return '生産中';
   if (!canAfford(s, w.cost ?? {})) return '資源が足りない';
   return null;
@@ -341,7 +451,7 @@ export function startProduction(prev: GameState, weaponId: string, now: number):
   const why = productionBlocker(s, weaponId);
   if (why) return { ok: false, reason: why };
   pay(s, WEAPON[weaponId].cost ?? {});
-  s.production = { weaponId, startAt: now, endAt: now + productionTime(weaponId) };
+  s.production = { weaponId, startAt: now, endAt: now + productionTime(weaponId, s, now) };
   return { ok: true, state: s };
 }
 
@@ -352,6 +462,18 @@ export interface SquadPick {
 }
 
 export const MIN_SORTIE_HP = 0.3;
+
+/** 出撃できる傭兵を戦闘適性の高い順に選ぶ */
+export function crewFor(s: GameState, n: number, now: number): Merc[] {
+  return s.mercs
+    .filter((m) => canFight(m, now))
+    .sort((a, b) => b.apt.combat - a.apt.combat || b.trust - a.trust)
+    .slice(0, n);
+}
+
+/** 乗員による攻撃倍率（戦闘適性と信頼度） */
+export const crewAtkMult = (m: Merc | undefined) =>
+  m ? (1 + 0.05 * (m.apt.combat - 3)) * TRUST_ATK[trustTier(m.trust)] : 0.8;
 
 export function sortieCost(s: GameState, squad: SquadPick[]) {
   let ammo = 0;
@@ -365,11 +487,11 @@ export function sortieCost(s: GameState, squad: SquadPick[]) {
   return { ammo: Math.ceil(ammo), fuel };
 }
 
-export function sortieBlocker(s: GameState, mission: Mission | undefined, squad: SquadPick[]): string | null {
+export function sortieBlocker(s: GameState, mission: Mission | undefined, squad: SquadPick[], now = s.lastTick): string | null {
   if (!mission) return '任務を選んでいない';
   if (squad.length === 0) return '部隊が空';
   if (squad.length > squadLimit(s)) return `出撃は${squadLimit(s)}両まで（ヘリポートで増える）`;
-  if (squad.length > s.mercs) return '傭兵が足りない';
+  if (crewFor(s, squad.length, now).length < squad.length) return '乗員が足りない（戦闘班で、負傷しておらず、信頼度が普通以上の傭兵）';
   for (const p of squad) {
     const u = s.units.find((x) => x.uid === p.uid);
     if (!u) return '兵器が見つからない';
@@ -390,7 +512,13 @@ export interface BattleSummary {
   fuel: number;
   lost: string[];
   wrecked: string[];
+  captured: string[];
+  prisoners: string[];
+  injured: string[];
 }
+
+export const CAPTURE_CHANCE = 0.25;
+export const PRISONER_CHANCE = 0.35;
 
 export function bonusesFor(m: Mission, r: BattleReport) {
   const out: { label: string; rate: number }[] = [];
@@ -402,7 +530,7 @@ export function bonusesFor(m: Mission, r: BattleReport) {
   return out;
 }
 
-export function applyBattle(prev: GameState, missionId: number, r: BattleReport, squad: SquadPick[], now: number) {
+export function applyBattle(prev: GameState, missionId: number, r: BattleReport, squad: SquadPick[], now: number, crewIds: number[] = []) {
   let s = tick(prev, now);
   s = structuredClone(s);
   const m = s.missions.find((x) => x.id === missionId);
@@ -430,6 +558,51 @@ export function applyBattle(prev: GameState, missionId: number, r: BattleReport,
   const lostIds = new Set(r.lost.map((l) => l.uid));
   s.units = s.units.filter((u) => !lostIds.has(u.uid));
   for (const p of squad) if (!lostIds.has(p.uid)) s.lastLoadouts[p.uid] = p.loadout;
+
+  // 乗員：生還すると信頼度が上がり、撃破された兵器の乗員は負傷する
+  const medLv = levelOf(s, 'medbay');
+  const injured: string[] = [];
+  const downIds = new Set([...r.wrecked, ...r.lost].map((x) => x.uid));
+  squad.forEach((p, i) => {
+    const m = s.mercs.find((x) => x.id === crewIds[i]);
+    if (!m) return;
+    if (downIds.has(p.uid)) {
+      const hours = (lostIds.has(p.uid) ? 4 : 2) / (1 + 0.5 * medLv);
+      m.injuredUntil = now + hours * HOUR;
+      injured.push(m.name);
+    } else {
+      m.trust = Math.min(100, m.trust + (r.outcome === 'win' ? 5 : 2));
+    }
+  });
+
+  // 鹵獲と捕虜（勝ったときだけ）
+  const captured: string[] = [];
+  const prisoners: string[] = [];
+  if (m && r.outcome === 'win') {
+    const cr = rng(m.seed * 13 + 5);
+    const capChance = CAPTURE_CHANCE + (m.kind === 'salvage' ? 0.15 : 0);
+    for (const id of r.enemiesDestroyed) {
+      const inf = statsOf(id).branch === 'infantry' || WEAPON[id].type === 'sam_squad';
+      if (inf) {
+        const sure = m.kind === 'capture';
+        if ((sure || cr.next() < PRISONER_CHANCE) && headcount(s) < mercCapacity(s)) {
+          s.mercSeq += 1;
+          const p = makeMerc(s.mercSeq, m.seed + s.mercSeq * 101, true, now);
+          s.mercs.push(p);
+          prisoners.push(p.name);
+        }
+      } else if (cr.next() < capChance) {
+        s.unitSeq += 1;
+        s.units.push({ uid: s.unitSeq, weaponId: id, hp: 0.2 });
+        if (WEAPON[id].gen !== 'T1') {
+          s.analysis[id] = (s.analysis[id] ?? 0) + 1;
+          if (!s.analysisTarget && !s.blueprints.includes(id)) s.analysisTarget = id;
+        }
+        captured.push(WEAPON[id].name);
+      }
+    }
+    checkAnalysis(s, now);
+  }
   s.lastSquad = squad.map((p) => p.uid).filter((uid) => !lostIds.has(uid));
   if (r.outcome !== 'retreat' || r.time > 0) {
     s.missions = s.missions.filter((x) => x.id !== missionId);
@@ -446,6 +619,9 @@ export function applyBattle(prev: GameState, missionId: number, r: BattleReport,
     fuel: r.fuel,
     lost: r.lost.map((l) => WEAPON[l.weaponId].name),
     wrecked: r.wrecked.map((l) => WEAPON[l.weaponId].name),
+    captured,
+    prisoners,
+    injured,
   };
   return { state: s, summary };
 }
@@ -458,7 +634,7 @@ export function reconBlocker(s: GameState, m: Mission): string | null {
 export function resolveRecon(prev: GameState, missionId: number, now: number) {
   const s = structuredClone(tick(prev, now));
   const m = s.missions.find((x) => x.id === missionId)!;
-  const chance = reconChance(m, levelOf(s, 'intel'));
+  const chance = reconChance(m, levelOf(s, 'intel'), intelBonus(s, now));
   const ok = rng(m.seed + now).next() < chance;
   s.resources.fuel -= RECON_FUEL;
   const rewards: Partial<Resources> = {};
@@ -481,6 +657,9 @@ export function resolveRecon(prev: GameState, missionId: number, now: number) {
     fuel: RECON_FUEL,
     lost: [],
     wrecked: [],
+    captured: [],
+    prisoners: [],
+    injured: [],
   };
   return { state: s, summary };
 }

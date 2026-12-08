@@ -30,7 +30,6 @@ export interface WeaponDef {
   type: string;
   gen: Gen;
   model: string;
-  producible: boolean;
   cost?: Partial<Resources>;
   timeSec?: number;
 }
@@ -42,6 +41,8 @@ export const AMMO = data.ammoKinds as Record<AmmoKind, { name: string; class: st
 export const EMPTY_MULT = data.emptyAmmoMultiplier;
 export const TYPES = data.types as Record<string, UnitTypeDef>;
 export const WEAPONS = data.weapons as WeaponDef[];
+export const ANALYSIS_REQ = data.analysis as Record<Gen, number>;
+export const ARSENAL_LV_FOR_GEN = data.arsenalLevelForGen as Record<Gen, number>;
 export const WEAPON = Object.fromEntries(WEAPONS.map((w) => [w.id, w])) as Record<string, WeaponDef>;
 
 export interface Stats {

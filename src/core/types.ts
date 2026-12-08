@@ -2,6 +2,7 @@ import resourcesData from '../data/resources.json';
 import facilitiesData from '../data/facilities.json';
 import type { Loadout } from './military';
 import type { Mission } from './missions';
+import type { Merc } from './people';
 
 export type ResourceId = 'funds' | 'fuel' | 'steel' | 'electronics' | 'food' | 'ammo' | 'rare';
 export type Resources = Record<ResourceId, number>;
@@ -70,10 +71,10 @@ export interface Production {
 }
 
 export interface GameState {
-  version: 2;
+  version: 3;
   resources: Resources;
   platforms: Platform[];
-  mercs: number;
+  mercs: Merc[];
   lastTick: number;
   notices: Notice[];
   noticeSeq: number;
@@ -86,6 +87,11 @@ export interface GameState {
   production: Production | null;
   lastLoadouts: Record<number, Loadout>;
   lastSquad: number[];
+  // M3
+  mercSeq: number;
+  blueprints: string[];
+  analysis: Record<string, number>; // 兵器ごとの解析進捗（鹵獲1回＝1）
+  analysisTarget: string | null;
 }
 
 export const emptyResources = (): Resources => ({

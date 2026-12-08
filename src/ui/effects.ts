@@ -19,8 +19,16 @@ export function effectText(type: FacilityId, lv: number): string {
       return `保管上限が増える（鋼材なら +${fmtNum(steel.capPerWarehouseLv * lv)}）`;
     }
     case 'arsenal':
-      return `弾薬 +${def.produces!.ammo! * lv}/時（鋼材 -${def.consumes!.steel! * lv}・電子部品 -${def.consumes!.electronics! * lv}）`;
+      return `弾薬 +${def.produces!.ammo! * lv}/時（鋼材 -${def.consumes!.steel! * lv}・電子部品 -${def.consumes!.electronics! * lv}）・T${Math.min(4, lv)}まで量産・整備班 ${lv * 2}人`;
+    case 'lab':
+      return `解析に必要な鹵獲数 -${Math.floor(lv / 2)}・研究開発班 ${lv * 2}人`;
+    case 'helipad':
+      return `出撃 ${Math.min(6, 3 + lv)}両まで`;
+    case 'intel':
+      return `敵の兵器名がわかる・偵察 +${12 * lv}%・諜報班 ${lv * 2}人`;
+    case 'medbay':
+      return `負傷の回復 ×${(1 + 0.5 * lv).toFixed(1)}`;
     default:
-      return `${def.milestone}で有効になる`;
+      return def.desc;
   }
 }

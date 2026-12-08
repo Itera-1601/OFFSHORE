@@ -1,4 +1,4 @@
-import { createInitialState, m2Defaults } from './game';
+import { createInitialState, m2Defaults, m3Defaults } from './game';
 import type { GameState } from './types';
 
 const KEY = 'offshore-save-v1';
@@ -13,7 +13,12 @@ export function loadGame(now: number): GameState {
           // M1 → M2：兵器・任務まわりを追加
           Object.assign(s, m2Defaults(now), { version: 2 });
         }
-        if (s.version === 2) return s as GameState;
+        if (s.version === 2) {
+          // M2 → M3：傭兵を1人ずつのデータにする
+          const count = typeof s.mercs === 'number' ? s.mercs : 6;
+          Object.assign(s, m3Defaults(now, count), { version: 3 });
+        }
+        if (s.version === 3) return s as GameState;
       }
     }
   } catch {

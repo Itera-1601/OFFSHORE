@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { createBattle, report, retreat, runToEnd, type Battle } from './core/battle';
 import {
-  MIN_SORTIE_HP, applyBattle, createInitialState, fastForward, levelOf, resolveRecon, sortieBlocker,
+  MIN_SORTIE_HP, applyBattle, assignDept, crewAtkMult, crewFor, setAnalysisTarget, createInitialState, fastForward, levelOf, resolveRecon, sortieBlocker,
   squadLimit, startBuild, startExpand, startProduction, startUpgrade, tick,
   type BattleSummary, type Result, type SquadPick,
 } from './core/game';
@@ -42,6 +42,7 @@ class Store {
   private listeners = new Set<Listener>();
   private toastSeq = 0;
   private sortieSquad: SquadPick[] = [];
+  private sortieCrew: number[] = [];
 
   constructor() {
     const now = Date.now();
@@ -227,9 +228,11 @@ class Store {
       return;
     }
     this.sortieSquad = this.snap.ui.squad;
-    const entries = this.sortieSquad.map((p) => {
+    const crew = crewFor(g, this.sortieSquad.length, Date.now());
+    this.sortieCrew = crew.map((c) => c.id);
+    const entries = this.sortieSquad.map((p, i) => {
       const u = g.units.find((x) => x.uid === p.uid)!;
-      return { uid: u.uid, weaponId: u.weaponId, hp: u.hp, loadout: p.loadout };
+      return { uid: u.uid, weaponId: u.weaponId, hp: u.hp, loadout: p.loadout, atkMult: crewAtkMult(crew[i]) };
     });
     this.snap = { ...this.snap, game: g, battle: createBattle(m, entries) };
     this.setUI({ mode: 'battle', speed: 1, result: null, toast: null });
@@ -241,6 +244,16 @@ class Store {
     this.setGame(state);
     this.save();
     this.setUI({ result: { ...summary, title: m.title }, missionId: null });
+  }
+
+  // ---------- 人材と解析 ----------
+  assign(mercId: number, dept: import('./core/people').Dept) {
+    this.apply(assignDept(this.fresh(), mercId, dept, Date.now()));
+  }
+
+  analyze(weaponId: string | null) {
+    this.setGame(setAnalysisTarget(this.snap.game, weaponId));
+    this.save();
   }
 
   // ---------- 戦闘 ----------
@@ -269,7 +282,7 @@ class Store {
     const b = this.snap.battle;
     if (!b || !b.outcome || this.snap.ui.result) return;
     const r = report(b);
-    const { state, summary } = applyBattle(this.snap.game, b.mission.id, r, this.sortieSquad, Date.now());
+    const { state, summary } = applyBattle(this.snap.game, b.mission.id, r, this.sortieSquad, Date.now(), this.sortieCrew);
     this.setGame(state);
     this.save();
     this.setUI({ result: { ...summary, title: b.mission.title } });

@@ -54,6 +54,7 @@ export interface SquadEntry {
   weaponId: string;
   hp: number; // 0..1
   loadout: Loadout;
+  atkMult?: number; // 乗員による補正
 }
 
 let seq = 0;
@@ -88,6 +89,7 @@ export function createBattle(mission: Mission, squad: SquadEntry[]): Battle {
   squad.forEach((e, i) => {
     const u = makeUnit('ally', e.weaponId, 110 + (i % 2) * 26, laneY(i, squad.length), e.hp, e.loadout);
     u.uid = e.uid;
+    u.atk *= e.atkMult ?? 1;
     units.push(u);
   });
   if (mission.kind === 'escort') {
@@ -205,6 +207,7 @@ export interface BattleReport {
   survivors: { uid: number; hp: number }[]; // hp は 0..1（大破は 0）
   wrecked: { uid: number; weaponId: string }[]; // 大破：修理すれば戻る
   lost: { uid: number; weaponId: string }[]; // 全損：失われる
+  enemiesDestroyed: string[];
   ammoUsed: number; // 弾薬ポイント
   ammoLoaded: number;
   fuel: number;
@@ -234,6 +237,7 @@ export function report(b: Battle): BattleReport {
     survivors: allies.filter((u) => u.hp > 0).map((u) => ({ uid: u.uid!, hp: u.hp / u.hpMax })),
     wrecked: dead.filter((u) => !lostSet.has(u.id)).map((u) => ({ uid: u.uid!, weaponId: u.weaponId! })),
     lost: dead.filter((u) => lostSet.has(u.id)).map((u) => ({ uid: u.uid!, weaponId: u.weaponId! })),
+    enemiesDestroyed: b.units.filter((u) => u.side === 'enemy' && u.hp <= 0).map((u) => u.weaponId!),
     ammoUsed: Math.ceil(used),
     ammoLoaded: Math.ceil(loaded),
     fuel,

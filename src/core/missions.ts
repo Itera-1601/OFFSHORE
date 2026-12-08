@@ -2,7 +2,7 @@ import { WEAPON, statsOf, powerOf, type Branch } from './military';
 import { rng } from './rng';
 import type { Resources } from './types';
 
-export type MissionKind = 'assault' | 'escort' | 'salvage' | 'recon';
+export type MissionKind = 'assault' | 'escort' | 'salvage' | 'recon' | 'capture';
 
 export interface Mission {
   id: number;
@@ -23,13 +23,15 @@ export const MISSION_KIND_NAME: Record<MissionKind, string> = {
   escort: '護衛',
   salvage: '回収',
   recon: '偵察',
+  capture: '確保',
 };
 
 export const MISSION_KIND_DESC: Record<MissionKind, string> = {
   assault: '敵を全滅させる。制限時間を過ぎると失敗。',
   escort: '輸送船を守り、制限時間まで耐える。第2波が来る。',
   salvage: '敵を全滅させて残骸を回収する。鋼材と電子部品が多い。',
-  recon: '戦闘なし。諜報室のレベルで成功率が上がる。',
+  recon: '戦闘なし。諜報室のレベルと諜報班で成功率が上がる。',
+  capture: '敵の歩兵を倒して連れ帰る。倒した歩兵は全員捕虜になる（兵舎に空きがあれば）。',
 };
 
 const PLACES = ['沿岸レーダー基地', '廃油田プラットフォーム', '密輸港', '前線補給所', '通信中継所', '砂州の砲台', '岩礁の監視所'];
@@ -39,6 +41,8 @@ const CLIENTS = ['南洋連邦', '東湾共和国', '群島解放戦線', '海�
 
 const T1_POOL = ['rifle_t1', 'rifle_t1', 'rifle_t1', 'rpg_t1', 'mt55', 'mt55', 'za23', 'uh1x'];
 const T2_POOL = ['mt72', 'if1', 'sg2', 'sa7x', 'ah1x'];
+const INF_T1 = ['rifle_t1', 'rifle_t1', 'rpg_t1'];
+const INF_T2 = ['sa7x'];
 const T2_SHARE = [0, 0, 0, 0.25, 0.5, 0.75];
 
 export const BOARD_SIZE = 4;
@@ -47,11 +51,15 @@ export const MISSION_REFILL_MS = 5 * 60_000;
 
 export function generateMission(id: number, seed: number, now: number, maxStars: number): Mission {
   const r = rng(seed);
-  const kind = r.pick<MissionKind>(['assault', 'assault', 'escort', 'salvage', 'recon']);
+  const kind = r.pick<MissionKind>(['assault', 'assault', 'escort', 'salvage', 'recon', 'capture']);
   const stars = r.int(1, Math.max(1, Math.min(5, maxStars)));
   const count = 1 + stars;
   const units: string[] = [];
-  for (let i = 0; i < count; i++) units.push(r.next() < T2_SHARE[stars] ? r.pick(T2_POOL) : r.pick(T1_POOL));
+  for (let i = 0; i < count; i++) {
+    const t2 = r.next() < T2_SHARE[stars];
+    if (kind === 'capture') units.push(t2 ? r.pick(INF_T2) : r.pick(INF_T1));
+    else units.push(t2 ? r.pick(T2_POOL) : r.pick(T1_POOL));
+  }
   // 強い順に並べる（表示が見やすい）
   units.sort((a, b) => powerOf(b) - powerOf(a));
 
@@ -81,6 +89,10 @@ export function generateMission(id: number, seed: number, now: number, maxStars:
       rewards.funds = Math.round(base * 0.6);
       rewards.steel = 150 * stars;
       rewards.electronics = 6 * stars;
+      break;
+    case 'capture':
+      title = `確保：${r.pick(PLACES)}の守備兵`;
+      rewards.funds = Math.round(base * 0.7);
       break;
     case 'recon':
       title = `偵察：${r.pick(PLACES)}`;
@@ -112,8 +124,8 @@ export const enemyPower = (m: Mission) => allEnemies(m).reduce((s, id) => s + po
 
 export const enemyBranches = (m: Mission): Branch[] => allEnemies(m).map((id) => statsOf(id).branch);
 
-export function reconChance(m: Mission, intelLv: number): number {
-  return Math.max(0.1, Math.min(0.95, 0.5 + 0.12 * intelLv - 0.08 * (m.stars - 1)));
+export function reconChance(m: Mission, intelLv: number, bonus = 0): number {
+  return Math.max(0.1, Math.min(0.95, 0.5 + 0.12 * intelLv + bonus - 0.08 * (m.stars - 1)));
 }
 
 export const RECON_FUEL = 20;
