@@ -3,6 +3,7 @@ import facilitiesData from '../data/facilities.json';
 import type { Loadout } from './military';
 import type { Mission } from './missions';
 import type { Merc } from './people';
+import type { Dispatch, ReportEntry } from './game';
 
 export type ResourceId = 'funds' | 'fuel' | 'steel' | 'electronics' | 'food' | 'ammo' | 'rare';
 export type Resources = Record<ResourceId, number>;
@@ -105,6 +106,11 @@ export interface GameState {
   raidsSurvived: number;
   // M5
   fragments: Record<string, number>; // T5 設計図の断片
+  // 派遣
+  dispatches: Dispatch[];
+  dispatchSeq: number;
+  reports: ReportEntry[];
+  reportSeq: number;
 }
 
 export const emptyResources = (): Resources => ({

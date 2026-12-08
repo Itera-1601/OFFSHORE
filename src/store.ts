@@ -1,15 +1,18 @@
 import { useSyncExternalStore } from 'react';
-import { createBattle, report, retreat, runToEnd, type Battle, type SquadEntry } from './core/battle';
+import {
+  beginDeploy, createBattle, deployTo, report, retreat, runToEnd, useSkill, type Battle, type SquadEntry,
+} from './core/battle';
 import { createDefense, defenseSetup } from './core/defense';
 import {
-  MIN_SORTIE_HP, applyBattle, applyDefense, assignDept, buildDefense, crewAtkMult, crewFor, raidDue, setAnalysisTarget,
-  upgradeDefense, createInitialState, fastForward, levelOf, resolveRecon, sortieBlocker,
+  MIN_SORTIE_HP, applyBattle, applyDefense, assignDept, buildDefense, busyUnits, crewAtkMult, crewFor, markReportsRead,
+  raidDue, setAnalysisTarget, startDispatch, upgradeDefense, createInitialState, fastForward, levelOf, resolveRecon, sortieBlocker,
   squadLimit, startBuild, startExpand, startProduction, startUpgrade, tick,
   type BattleSummary, type Result, type SquadPick,
 } from './core/game';
 import type { Hex } from './core/hex';
 import { TYPES, WEAPON, ammoSplit, autoLoadout, powerOf, statsOf, totalShots, type AmmoKind, type Loadout } from './core/military';
 import { enemyBranches, type Mission } from './core/missions';
+import { trustTier, type Merc } from './core/people';
 import { clearSave, hasSave, loadGame, saveGame } from './core/save';
 import { TUTORIAL } from './ui/tutorial';
 import type { FacilityId, GameState } from './core/types';
@@ -27,6 +30,7 @@ export interface UIState {
   result: (BattleSummary & { title: string }) | null;
   screen: 'title' | 'game';
   hasSave: boolean;
+  deploySel: number | null; // 配置フェーズで選んでいる兵器（戦闘内ID）
 }
 
 export interface Snapshot {
@@ -40,7 +44,7 @@ type Listener = () => void;
 
 const initialUI = (): UIState => ({
   selected: null, tab: 'base', toast: null, missionId: null, squad: [], mode: 'base', speed: 1, result: null,
-  screen: 'title', hasSave: false,
+  screen: 'title', hasSave: false, deploySel: null,
 });
 
 class Store {
@@ -148,6 +152,7 @@ class Store {
   }
 
   setTab(tab: Tab) {
+    if (this.snap.ui.tab === 'missions' && tab !== 'missions') this.readReports();
     if (tab === 'squads' && this.snap.ui.squad.length === 0) this.prefillSquad();
     this.setUI({ tab, selected: tab === 'base' ? this.snap.ui.selected : null });
   }
@@ -219,14 +224,15 @@ class Store {
 
   private prefillSquad() {
     const g = this.snap.game;
+    const busy = busyUnits(g);
     const usable = (uid: number) => {
       const u = g.units.find((x) => x.uid === uid);
-      return u && u.hp >= MIN_SORTIE_HP;
+      return u && u.hp >= MIN_SORTIE_HP && !busy.has(uid);
     };
     let uids = g.lastSquad.filter(usable);
     if (uids.length === 0) {
       uids = [...g.units]
-        .filter((u) => u.hp >= MIN_SORTIE_HP)
+        .filter((u) => u.hp >= MIN_SORTIE_HP && !busy.has(u.uid))
         .sort((a, b) => statsOf(b.weaponId).hp - statsOf(a.weaponId).hp)
         .slice(0, squadLimit(g))
         .map((u) => u.uid);
@@ -276,10 +282,21 @@ class Store {
     this.prefillSquad();
   }
 
+  private entriesFor(g: GameState, squad: SquadPick[], crew: Merc[]): SquadEntry[] {
+    return squad.map((p, i) => {
+      const u = g.units.find((x) => x.uid === p.uid)!;
+      return {
+        uid: u.uid, weaponId: u.weaponId, hp: u.hp, loadout: p.loadout,
+        atkMult: crewAtkMult(crew[i]), devoted: !!crew[i] && trustTier(crew[i].trust) === 'devoted',
+      };
+    });
+  }
+
+  /** 出撃して指揮する：配置フェーズから */
   sortie() {
     const g = this.fresh();
     const m = this.mission();
-    const why = sortieBlocker(g, m, this.snap.ui.squad);
+    const why = sortieBlocker(g, m, this.snap.ui.squad, Date.now());
     if (why || !m) {
       this.toast(why ?? '任務を選んでいない', true);
       return;
@@ -287,12 +304,76 @@ class Store {
     this.sortieSquad = this.snap.ui.squad;
     const crew = crewFor(g, this.sortieSquad.length, Date.now());
     this.sortieCrew = crew.map((c) => c.id);
-    const entries = this.sortieSquad.map((p, i) => {
-      const u = g.units.find((x) => x.uid === p.uid)!;
-      return { uid: u.uid, weaponId: u.weaponId, hp: u.hp, loadout: p.loadout, atkMult: crewAtkMult(crew[i]) };
+    const b = createBattle(m, this.entriesFor(g, this.sortieSquad, crew));
+    beginDeploy(b);
+    this.snap = { ...this.snap, game: g, battle: b };
+    this.setUI({ mode: 'battle', speed: 1, result: null, toast: null, deploySel: null });
+  }
+
+  /** 派遣：時間がたつと帰還して結果が届く */
+  dispatch() {
+    const m = this.mission();
+    if (!m) return;
+    const squad = this.snap.ui.squad;
+    const g0 = this.fresh();
+    const r = startDispatch(g0, m.id, squad, Date.now(), (mission, crew) => {
+      const b = createBattle(mission, this.entriesFor(g0, squad, crew));
+      runToEnd(b);
+      return report(b);
     });
-    this.snap = { ...this.snap, game: g, battle: createBattle(m, entries) };
-    this.setUI({ mode: 'battle', speed: 1, result: null, toast: null });
+    if (!r.ok) {
+      this.toast(r.reason, true);
+      return;
+    }
+    this.setGame(r.state);
+    this.save();
+    this.toast(`${m.title} に派遣した`);
+    this.setUI({ tab: 'missions', missionId: null, squad: [] });
+  }
+
+  readReports() {
+    if ((this.snap.game.reports ?? []).some((r) => !r.read)) {
+      this.setGame(markReportsRead(this.snap.game));
+      this.save();
+    }
+  }
+
+  showReport(id: number) {
+    const r = (this.snap.game.reports ?? []).find((x) => x.id === id);
+    if (r) this.setUI({ result: { ...r.summary, title: r.title } });
+  }
+
+  // ---------- 指揮 ----------
+  deploySelect(unitId: number) {
+    this.setUI({ deploySel: this.snap.ui.deploySel === unitId ? null : unitId });
+  }
+
+  deployTile(tile: number) {
+    const b = this.snap.battle;
+    const sel = this.snap.ui.deploySel;
+    if (!b || sel == null) return;
+    deployTo(b, sel, tile);
+    this.setUI({ deploySel: null });
+  }
+
+  startFight() {
+    const b = this.snap.battle;
+    if (!b) return;
+    b.phase = 'fight';
+    this.setUI({ deploySel: null });
+  }
+
+  skill(unitId: number) {
+    const b = this.snap.battle;
+    if (!b) return;
+    if (useSkill(b, unitId)) this.emit();
+  }
+
+  toggleAutoSkill() {
+    const b = this.snap.battle;
+    if (!b) return;
+    b.autoSkill = !b.autoSkill;
+    this.emit();
   }
 
   recon(id: number) {
@@ -327,8 +408,9 @@ class Store {
     const g = this.snap.game;
     const raid = g.raid;
     const crew = crewFor(g, squadLimit(g), Date.now());
+    const busy = busyUnits(g);
     const units = [...g.units]
-      .filter((u) => u.hp >= MIN_SORTIE_HP)
+      .filter((u) => u.hp >= MIN_SORTIE_HP && !busy.has(u.uid))
       .sort((a, b) => powerOf(b.weaponId, b.hp) - powerOf(a.weaponId, a.hp))
       .slice(0, crew.length);
     let ammo = g.resources.ammo * 0.6; // 4割は防衛設備のために残す
@@ -348,7 +430,10 @@ class Store {
       ammo -= paid.ammo;
       rare -= paid.rare;
       picks.push({ uid: u.uid, loadout });
-      entries.push({ uid: u.uid, weaponId: u.weaponId, hp: u.hp, loadout, atkMult: crewAtkMult(crew[i]) });
+      entries.push({
+        uid: u.uid, weaponId: u.weaponId, hp: u.hp, loadout, atkMult: crewAtkMult(crew[i]),
+        devoted: !!crew[i] && trustTier(crew[i].trust) === 'devoted',
+      });
     });
     return { picks, entries, crewIds: crew.slice(0, units.length).map((c) => c.id) };
   }

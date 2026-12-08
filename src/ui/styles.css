@@ -275,10 +275,10 @@ button:disabled { cursor: default; }
   border-top: calc(2px * var(--u)) solid var(--line);
   padding: calc(6px * var(--u)) calc(8px * var(--u));
   display: flex; gap: calc(6px * var(--u));
-  overflow-x: auto;
+  overflow: hidden;
 }
 .bcard {
-  flex: none; width: calc(112px * var(--u));
+  flex: 0 1 calc(112px * var(--u)); min-width: 0;
   background: var(--chip); border: calc(1px * var(--u)) solid var(--line);
   padding: calc(5px * var(--u));
   display: flex; flex-direction: column; gap: calc(2px * var(--u));
@@ -368,6 +368,7 @@ small.low, .low { color: #ff8f7a; font-size: calc(10.5px * var(--u)); }
 .tut-card p { margin: 0; line-height: 1.45; }
 .tut-bl { left: calc(8px * var(--u)); bottom: calc(36px * var(--u)); }
 .tut-tl { left: calc(8px * var(--u)); top: calc(32px * var(--u)); }
+.tut-tr { right: calc(8px * var(--u)); top: calc(32px * var(--u)); width: calc(240px * var(--u)); }
 .tut-br { right: calc(8px * var(--u)); bottom: calc(8px * var(--u)); width: calc(240px * var(--u)); }
 .tut-center { left: 50%; top: 50%; transform: translate(-50%, -50%); width: calc(300px * var(--u)); }
 .tut-actions { margin-top: calc(2px * var(--u)); }
@@ -392,3 +393,28 @@ small.low, .low { color: #ff8f7a; font-size: calc(10.5px * var(--u)); }
 .slot[open] summary { margin-bottom: calc(4px * var(--u)); }
 
 .badge.k-special { background: #9b6bd6; color: #fff; }
+
+/* ---------- 指揮と派遣 ---------- */
+.bcard { text-align: left; color: var(--text); font-family: inherit; cursor: pointer; }
+.bcard:disabled { cursor: default; }
+.bcard.ready { border-color: #ffd27a; box-shadow: 0 0 0 calc(1px * var(--u)) #ffd27a; animation: tutpulse 0.8s steps(2) infinite; }
+.bcard.sel { border-color: #8fe39a; box-shadow: 0 0 0 calc(2px * var(--u)) #8fe39a; }
+.skill { display: flex; flex-direction: column; gap: calc(2px * var(--u)); margin-top: auto; }
+.skill-bar { display: block; height: calc(4px * var(--u)); background: var(--bg); }
+.skill-bar span { display: block; height: 100%; background: #c08cff; }
+.bcard.ready .skill small { color: #ffd27a; }
+.skill-desc { margin-top: auto; color: #8fe39a !important; }
+.deploy-bar {
+  position: absolute; left: 0; right: 0; bottom: calc(98px * var(--u));
+  display: flex; align-items: center; gap: calc(8px * var(--u));
+  background: #102638; border-top: calc(2px * var(--u)) solid #8fe39a;
+  padding: calc(5px * var(--u)) calc(10px * var(--u));
+  font-size: calc(11.5px * var(--u));
+}
+.deploy-bar span { flex: 1; }
+.deploy-bar .primary { min-width: calc(110px * var(--u)); margin: 0; }
+.reports { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: calc(3px * var(--u)); }
+.report { width: 100%; display: flex; gap: calc(6px * var(--u)); align-items: center; text-align: left; }
+.report.unread { border-color: var(--accent); }
+.rtitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tab .dot { display: inline-block; margin-left: calc(4px * var(--u)); min-width: calc(14px * var(--u)); padding: 0 calc(3px * var(--u)); background: var(--bad); color: #fff; font-size: calc(10px * var(--u)); }

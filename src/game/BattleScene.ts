@@ -1,5 +1,5 @@
 import * as Phaser from 'phaser';
-import { DT, FIELD_H, FIELD_W, isActive, step, unitLabel, type BUnit, type Battle } from '../core/battle';
+import { DEPLOY_TILES, DT, FIELD_H, FIELD_W, isActive, step, tileAt, unitLabel, type BUnit, type Battle } from '../core/battle';
 import { hexCorners, hexToPixel } from '../core/hex';
 import { TYPES, WEAPON } from '../core/military';
 import { store } from '../store';
@@ -20,6 +20,7 @@ const FX_COLOR: Record<string, number> = {
   at: 0xff8a4c,
   aa: 0x9fe8ff,
   empty: 0x9a9a9a,
+  skill: 0xc08cff,
 };
 
 export class BattleScene extends Phaser.Scene {
@@ -42,7 +43,24 @@ export class BattleScene extends Phaser.Scene {
       this.drawGround();
     });
     this.events.on('wake', () => this.reset());
+    this.input.on('pointerup', (p: Phaser.Input.Pointer) => this.handleTap(p.x, p.y));
     this.reset();
+  }
+
+  /** 配置フェーズ：マスをタップして兵器を動かす（兵器が選ばれていなければ、そのマスの兵器を選ぶ） */
+  private handleTap(sx: number, sy: number) {
+    const snap = store.get();
+    const b = snap.battle;
+    if (!b || b.phase !== 'deploy' || b.defense) return;
+    const tile = tileAt(sx - this.x0, sy - TOP);
+    if (tile < 0) return;
+    if (snap.ui.deploySel != null) {
+      store.deployTile(tile);
+      return;
+    }
+    const t = DEPLOY_TILES[tile];
+    const u = b.units.find((x) => x.side === 'ally' && !x.convoy && x.x === t.x && x.y === t.y);
+    if (u) store.deploySelect(u.id);
   }
 
   private get x0() {
@@ -139,6 +157,18 @@ export class BattleScene extends Phaser.Scene {
   private draw(b: Battle) {
     const g = this.g;
     g.clear();
+    if (b.phase === 'deploy' && !b.defense) {
+      const sel = store.get().ui.deploySel;
+      for (const t of DEPLOY_TILES) {
+        const x = this.x0 + t.x;
+        const y = TOP + t.y;
+        const occupant = b.units.find((u) => u.side === 'ally' && !u.convoy && u.x === t.x && u.y === t.y);
+        const on = occupant && occupant.id === sel;
+        g.fillStyle(0x8fe39a, on ? 0.35 : 0.12).fillRect(x - 24, y - 24, 48, 48);
+        // 枠線（strokeRect は使わず4辺を塗る）
+        g.fillStyle(0x8fe39a, on ? 1 : 0.7).fillRect(x - 24, y - 24, 48, 1).fillRect(x - 24, y + 23, 48, 1).fillRect(x - 24, y - 24, 1, 48).fillRect(x + 23, y - 24, 1, 48);
+      }
+    }
     // 死んだものを先に（下に）描く
     const order = [...b.units].sort((a, c) => Number(a.hp > 0) - Number(c.hp > 0));
     for (const u of order) {
@@ -153,7 +183,13 @@ export class BattleScene extends Phaser.Scene {
       const from = this.px(f.from);
       const to = this.px(f.to);
       const c = FX_COLOR[f.kind];
-      if (f.kind === 'at' || f.kind === 'aa' || f.kind === 'he') {
+      if (f.kind === 'skill') {
+        if (age < 0.35) {
+          g.lineStyle(3, c, 0.9).lineBetween(from.x, from.y, to.x, to.y);
+          g.fillStyle(0xffffff, 0.9).fillRect(to.x - 6, to.y - 6, 12, 12);
+          g.fillStyle(c, 0.6).fillRect(to.x - 10, to.y - 10, 20, 20);
+        }
+      } else if (f.kind === 'at' || f.kind === 'aa' || f.kind === 'he') {
         const k = Math.min(1, age / 0.25);
         const x = from.x + (to.x - from.x) * k;
         const y = from.y + (to.y - from.y) * k;

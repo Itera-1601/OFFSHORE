@@ -1,6 +1,7 @@
-import { isActive, unitLabel, type BUnit } from '../core/battle';
+import { isActive, skillFor, skillReady, unitLabel, type BUnit } from '../core/battle';
 import {
-  LAB_LV_FOR_FRAGMENTS, MIN_SORTIE_HP, analysisRequired, crewFor, hasBlueprint, intelBonus, levelOf, productionBlocker, productionTime,
+  LAB_LV_FOR_FRAGMENTS, MIN_SORTIE_HP, analysisRequired, busyUnits, crewFor, dispatchBlocker, dispatchDuration, dispatchSlots,
+  hasBlueprint, intelBonus, levelOf, productionBlocker, productionTime,
   reconBlocker, researchRate, sortieBlocker, sortieCost, squadLimit,
 } from '../core/game';
 import { TRUST_NAME, trustTier } from '../core/people';
@@ -145,6 +146,29 @@ export function MissionsView({ snap }: { snap: Snapshot }) {
           <>
             <h1>任務</h1>
             <p className="desc">依頼を選ぶと詳細が出る。勝つと報酬、条件を満たすとボーナス。依頼は時間で入れ替わる。</p>
+            <h2>派遣中 {(game.dispatches ?? []).length}/{dispatchSlots(game)}</h2>
+            {(game.dispatches ?? []).length === 0 && <p className="desc">派遣している部隊はない。</p>}
+            {(game.dispatches ?? []).map((d) => (
+              <div key={d.id} className="job">
+                <span>{d.mission.title}</span>
+                <div className="bar">
+                  <div style={{ width: `${Math.min(100, ((now - d.startAt) / (d.returnAt - d.startAt)) * 100)}%` }} />
+                </div>
+                <span>帰還まで {fmtTime(d.returnAt - now)}</span>
+              </div>
+            ))}
+            <h2>帰還報告</h2>
+            {(game.reports ?? []).length === 0 && <p className="desc">まだ報告はない。</p>}
+            <ul className="reports">
+              {(game.reports ?? []).map((r) => (
+                <li key={r.id}>
+                  <button type="button" className={`small report${r.read ? '' : ' unread'}`} onClick={() => store.showReport(r.id)}>
+                    <span className={r.summary.outcome === 'win' ? 'good' : 'low'}>{r.summary.outcome === 'win' ? '成功' : '失敗'}</span>
+                    <span className="rtitle">{r.title}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
           </>
         )}
       </aside>
@@ -179,7 +203,9 @@ export function SquadView({ snap }: { snap: Snapshot }) {
   const picked = new Map(ui.squad.map((p) => [p.uid, p]));
   const cost = sortieCost(game, ui.squad);
   const blocker = sortieBlocker(game, m, ui.squad, snap.now);
+  const dBlocker = dispatchBlocker(game, m, ui.squad, snap.now);
   const crew = crewFor(game, ui.squad.length, snap.now);
+  const busy = busyUnits(game);
   const power = ui.squad.reduce((s, p) => {
     const u = game.units.find((x) => x.uid === p.uid);
     return s + (u ? powerOf(u.weaponId, u.hp) : 0);
@@ -201,7 +227,8 @@ export function SquadView({ snap }: { snap: Snapshot }) {
           {units.map((u) => {
             const p = picked.get(u.uid);
             const s = statsOf(u.weaponId);
-            const broken = u.hp < MIN_SORTIE_HP;
+            const away = busy.has(u.uid);
+            const broken = u.hp < MIN_SORTIE_HP || away;
             return (
               <li key={u.uid} className={p ? 'on' : ''}>
                 <label className="pick">
@@ -215,7 +242,7 @@ export function SquadView({ snap }: { snap: Snapshot }) {
                   </span>
                   <span className="uhp">
                     <HpBar hp={u.hp} />
-                    <small>{broken ? '修理中' : `${Math.round(u.hp * 100)}%`}</small>
+                    <small>{away ? '派遣中' : u.hp < MIN_SORTIE_HP ? '修理中' : `${Math.round(u.hp * 100)}%`}</small>
                   </span>
                 </label>
                 {p && <LoadoutEditor unit={u} loadout={p.loadout} />}
@@ -263,6 +290,14 @@ export function SquadView({ snap }: { snap: Snapshot }) {
             </>
           )}
         </dl>
+        <button type="button" className="primary" disabled={!!blocker} onClick={() => store.sortie()}>
+          出撃して指揮する
+        </button>
+        <button type="button" className="small big" disabled={!!dBlocker} onClick={() => store.dispatch()}>
+          {m ? `派遣する（${Math.round(dispatchDuration(m) / 60_000)}分で帰還）` : '派遣する'}
+        </button>
+        {(blocker ?? dBlocker) && <p className="reason">{blocker ?? dBlocker}</p>}
+        <p className="desc">指揮：配置と必殺技を自分で決める。派遣：戦闘を見ずに、時間がたつと結果が届く（必殺技は使わない）。派遣枠 {(game.dispatches ?? []).length}/{dispatchSlots(game)}</p>
         {crew.length > 0 && (
           <>
             <h2>乗員（戦闘適性の高い順）</h2>
@@ -272,10 +307,6 @@ export function SquadView({ snap }: { snap: Snapshot }) {
           </>
         )}
         <p className="desc">使わなかった弾薬は戻ってくる。弾が尽きた兵器は攻撃力が大きく落ちる。</p>
-        <button type="button" className="primary" disabled={!!blocker} onClick={() => store.sortie()}>
-          出撃
-        </button>
-        {blocker && <p className="reason">{blocker}</p>}
       </aside>
     </>
   );
@@ -427,11 +458,14 @@ export function WeaponsView({ snap }: { snap: Snapshot }) {
 function ammoText(u: BUnit) {
   const kinds = Object.keys(u.loaded) as AmmoKind[];
   if (kinds.length === 0 || totalShots(u.loaded) === 0) return [{ k: 'none', text: '弾なし', low: true }];
-  return kinds.map((k) => {
+  const rows = kinds.map((k) => {
     const left = u.ammo[k] ?? 0;
     const max = u.loaded[k] ?? 0;
-    return { k, text: `${AMMO[k].name} ${left}/${max}`, low: max > 0 && left / max <= 0.2 };
+    return { k, text: `${AMMO[k].name} ${left}/${max}`, short: `${AMMO[k].name.slice(0, 1)}${left}`, low: max > 0 && left / max <= 0.2 };
   });
+  // 弾種が多いときは1行にまとめる
+  if (rows.length > 2) return [{ k: 'all', text: rows.map((r) => r.short).join(' '), low: rows.every((r) => r.low) }];
+  return rows;
 }
 
 export function BattleHUD() {
@@ -451,33 +485,72 @@ export function BattleHUD() {
         <span className="spacer" />
         <span className="timer">{m.kind === 'escort' || m.kind === 'defense' ? `耐える ${Math.ceil(remain)}秒` : `残り ${Math.ceil(remain)}秒`}</span>
         <span className="muted">敵 {enemies.length}</span>
+        {b.phase === 'fight' && (
+          <button type="button" className={`small${b.autoSkill ? ' on' : ''}`} aria-pressed={b.autoSkill} onClick={() => store.toggleAutoSkill()}>
+            必殺技AUTO
+          </button>
+        )}
         {[1, 2, 4].map((s) => (
           <button key={s} type="button" className={`small speed${snap.ui.speed === s ? ' on' : ''}`} onClick={() => store.setSpeed(s)}>
             ×{s}
           </button>
         ))}
-        <button type="button" className="small" disabled={!!b.outcome} onClick={() => store.skip()}>スキップ</button>
+        <button type="button" className="small" disabled={!!b.outcome || b.phase === 'deploy'} onClick={() => store.skip()}>スキップ</button>
         {!b.defense && (
           <button type="button" className="small danger" disabled={!!b.outcome} onClick={() => store.retreat()}>撤退</button>
         )}
       </header>
+      {b.phase === 'deploy' && (
+        <div className="deploy-bar">
+          <span>配置：下のカードを選び、緑のマスをタップ。前列は先に接敵し、後列は射程の長い兵器向き。</span>
+          <button type="button" className="primary deploy-start" onClick={() => store.startFight()}>
+            作戦開始
+          </button>
+        </div>
+      )}
       <div className="battle-cards">
-        {allies.filter((u) => !u.structure).map((u) => (
-          <div key={u.id} className={`bcard${u.hp <= 0 ? ' dead' : ''}`}>
-            <div className="row">
-              <b>{unitLabel(u, !!b.defense)}</b>
-              <small>{u.hp <= 0 ? '撃破' : `${Math.round((u.hp / u.hpMax) * 100)}%`}</small>
-            </div>
-            <HpBar hp={u.hp / u.hpMax} />
-            {!u.convoy &&
-              ammoText(u).map((a) => (
-                <small key={a.k} className={a.low ? 'low' : ''}>
-                  {a.text}
-                </small>
-              ))}
-            {u.convoy && <small>守る対象</small>}
-          </div>
-        ))}
+        {allies.filter((u) => !u.structure).map((u) => {
+          const sk = u.weaponId ? skillFor(u.weaponId) : null;
+          const ready = skillReady(b, u);
+          const selected = snap.ui.deploySel === u.id;
+          const onClick = () => {
+            if (u.convoy) return;
+            if (b.phase === 'deploy') store.deploySelect(u.id);
+            else if (ready) store.skill(u.id);
+          };
+          return (
+            <button
+              type="button"
+              key={u.id}
+              className={`bcard${u.hp <= 0 ? ' dead' : ''}${ready ? ' ready' : ''}${selected ? ' sel' : ''}`}
+              onClick={onClick}
+              disabled={u.convoy || u.hp <= 0}
+              aria-label={sk ? `${unitLabel(u)}：${sk.name}` : unitLabel(u)}
+            >
+              <div className="row">
+                <b>{unitLabel(u, !!b.defense)}</b>
+                <small>{u.hp <= 0 ? '撃破' : `${Math.round((u.hp / u.hpMax) * 100)}%`}</small>
+              </div>
+              <HpBar hp={u.hp / u.hpMax} />
+              {!u.convoy &&
+                ammoText(u).map((a) => (
+                  <small key={a.k} className={a.low ? 'low' : ''}>
+                    {a.text}
+                  </small>
+                ))}
+              {u.convoy && <small>守る対象</small>}
+              {sk && b.phase === 'fight' && u.hp > 0 && (
+                <span className="skill">
+                  <span className="skill-bar">
+                    <span style={{ width: `${Math.round(u.charge * 100)}%` }} />
+                  </span>
+                  <small>{ready ? `${sk.name}！` : sk.name}</small>
+                </span>
+              )}
+              {b.phase === 'deploy' && <small className="skill-desc">{selected ? 'マスをタップ' : sk ? `${sk.name}：${sk.desc}` : ''}</small>}
+            </button>
+          );
+        })}
         {allies.some((u) => u.structure) && (
           <div className="bcard">
             <div className="row">

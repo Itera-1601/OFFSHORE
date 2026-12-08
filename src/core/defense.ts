@@ -119,6 +119,7 @@ export function createDefense(raid: Mission, setup: DefenseSetup): Battle {
     ammo -= loadoutCost(st.id, loadout);
     const tmp = createBattle({ ...raid, enemies: [], wave2: [], kind: 'assault' }, [{ uid: -1, weaponId: st.id, hp: 1, loadout }]);
     const u = tmp.units[0];
+    u.chargeTime = 0;
     u.id = nextId++;
     u.uid = undefined;
     u.structure = true;

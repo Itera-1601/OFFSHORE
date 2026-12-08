@@ -43,11 +43,14 @@ export function createInitialState(now: number): GameState {
     tutorial: { step: 0, done: false },
     ...m4Defaults(),
     fragments: {},
+    ...dispatchDefaults(),
   };
   s.missions = [tutorialMission(now)];
   s.missionSeq = 1;
   return s;
 }
+
+export const dispatchDefaults = () => ({ dispatches: [] as Dispatch[], dispatchSeq: 0, reports: [] as ReportEntry[], reportSeq: 0 });
 
 export const m4Defaults = () => ({ raid: null as Mission | null, nextRaidAt: 0, raidsSurvived: 0 });
 
@@ -283,14 +286,17 @@ export function tick(prev: GameState, now: number): GameState {
       .sort((a, b) => a.job!.endAt - b.job!.endAt)[0];
     const prodDue = s.production && s.production.endAt <= now ? s.production.endAt : Infinity;
     const jobDue = due ? due.job!.endAt : Infinity;
-    const next = Math.min(prodDue, jobDue);
+    const back = (s.dispatches ?? []).filter((d) => d.returnAt <= now).sort((a, b) => a.returnAt - b.returnAt)[0];
+    const backDue = back ? back.returnAt : Infinity;
+    const next = Math.min(prodDue, jobDue, backDue);
     const until = Number.isFinite(next) ? Math.max(t, next) : now;
     const dt = Math.min(until - t, budget);
     advance(s, dt, t + dt);
     budget -= dt;
     t = until;
     if (!Number.isFinite(next)) break;
-    if (prodDue <= jobDue) completeProduction(s);
+    if (backDue <= prodDue && backDue <= jobDue) completeDispatch(s, back!);
+    else if (prodDue <= jobDue) completeProduction(s);
     else completeJob(s, due!);
   }
   for (const m of s.mercs) {
@@ -546,6 +552,10 @@ export function fastForward(prev: GameState, ms: number, now: number): GameState
   s.nextMissionAt -= ms;
   for (const m of s.missions) m.expiresAt -= ms;
   if (s.raid) s.raid.expiresAt -= ms;
+  for (const d of s.dispatches ?? []) {
+    d.startAt -= ms;
+    d.returnAt -= ms;
+  }
   if (s.nextRaidAt) s.nextRaidAt -= ms;
   return tick(s, now);
 }
@@ -585,10 +595,90 @@ export interface SquadPick {
 
 export const MIN_SORTIE_HP = 0.3;
 
+// ---------- 派遣 ----------
+export interface Dispatch {
+  id: number;
+  mission: Mission;
+  squad: SquadPick[];
+  crewIds: number[];
+  startAt: number;
+  returnAt: number;
+  report: BattleReport;
+  paid: { ammo: number; rare: number; fuel: number };
+}
+
+export interface ReportEntry {
+  id: number;
+  at: number;
+  title: string;
+  summary: BattleSummary;
+  read: boolean;
+}
+
+export const dispatchSlots = (s: GameState) => Math.min(4, 1 + levelOf(s, 'helipad'));
+export const dispatchDuration = (m: Mission) => (10 + 5 * m.stars) * 60_000;
+export const busyUnits = (s: GameState) => new Set((s.dispatches ?? []).flatMap((d) => d.squad.map((p) => p.uid)));
+export const busyMercs = (s: GameState) => new Set((s.dispatches ?? []).flatMap((d) => d.crewIds));
+
+export function dispatchBlocker(s: GameState, m: Mission | undefined, squad: SquadPick[], now: number): string | null {
+  const why = sortieBlocker(s, m, squad, now);
+  if (why) return why;
+  if ((s.dispatches ?? []).length >= dispatchSlots(s)) return `派遣は同時に${dispatchSlots(s)}部隊まで（ヘリポートで増える）`;
+  return null;
+}
+
+/** 派遣：いま戦闘を計算しておき、帰還時に結果を反映する */
+export function startDispatch(prev: GameState, missionId: number, squad: SquadPick[], now: number, simulate: (m: Mission, crew: Merc[]) => BattleReport): Result {
+  const s = structuredClone(tick(prev, now));
+  const m = s.missions.find((x) => x.id === missionId);
+  const why = dispatchBlocker(s, m, squad, now);
+  if (why || !m) return { ok: false, reason: why ?? '任務がない' };
+  const crew = crewFor(s, squad.length, now);
+  const report = simulate(m, crew);
+  const cost = sortieCost(s, squad);
+  s.resources.ammo -= cost.ammo;
+  s.resources.rare -= cost.rare;
+  s.resources.fuel -= cost.fuel;
+  s.missions = s.missions.filter((x) => x.id !== missionId);
+  s.nextMissionAt = Math.max(s.nextMissionAt, now + MISSION_REFILL_MS);
+  s.dispatchSeq = (s.dispatchSeq ?? 0) + 1;
+  s.dispatches = [
+    ...(s.dispatches ?? []),
+    {
+      id: s.dispatchSeq, mission: m, squad, crewIds: crew.map((c) => c.id), startAt: now,
+      returnAt: now + dispatchDuration(m), report, paid: cost,
+    },
+  ];
+  return { ok: true, state: s };
+}
+
+function completeDispatch(s: GameState, d: Dispatch) {
+  s.dispatches = s.dispatches.filter((x) => x.id !== d.id);
+  // 先払いした弾のうち、使わなかった分を返す
+  s.resources.ammo += Math.max(0, d.paid.ammo - d.report.ammoUsed);
+  s.resources.rare += Math.max(0, d.paid.rare - (d.report.rareUsed ?? 0));
+  const keepNext = s.nextMissionAt;
+  s.missions = [...s.missions, d.mission];
+  const res = applyBattleCore(s, d.mission.id, { ...d.report, ammoUsed: 0, rareUsed: 0, fuel: 0 }, d.squad, d.returnAt, d.crewIds);
+  Object.assign(s, res.state);
+  s.nextMissionAt = keepNext;
+  res.summary.ammoUsed = d.report.ammoUsed;
+  res.summary.fuel = d.report.fuel;
+  s.reportSeq = (s.reportSeq ?? 0) + 1;
+  s.reports = [{ id: s.reportSeq, at: d.returnAt, title: d.mission.title, summary: res.summary, read: false }, ...(s.reports ?? [])].slice(0, 10);
+}
+
+export function markReportsRead(prev: GameState): GameState {
+  const s = structuredClone(prev);
+  s.reports = (s.reports ?? []).map((r) => ({ ...r, read: true }));
+  return s;
+}
+
 /** 出撃できる傭兵を戦闘適性の高い順に選ぶ */
 export function crewFor(s: GameState, n: number, now: number): Merc[] {
+  const busy = busyMercs(s);
   return s.mercs
-    .filter((m) => canFight(m, now))
+    .filter((m) => canFight(m, now) && !busy.has(m.id))
     .sort((a, b) => b.apt.combat - a.apt.combat || b.trust - a.trust)
     .slice(0, n);
 }
@@ -617,9 +707,11 @@ export function sortieBlocker(s: GameState, mission: Mission | undefined, squad:
   if (squad.length === 0) return '部隊が空';
   if (squad.length > squadLimit(s)) return `出撃は${squadLimit(s)}両まで（ヘリポートで増える）`;
   if (crewFor(s, squad.length, now).length < squad.length) return '乗員が足りない（戦闘班で、負傷しておらず、信頼度が普通以上の傭兵）';
+  const busy = busyUnits(s);
   for (const p of squad) {
     const u = s.units.find((x) => x.uid === p.uid);
     if (!u) return '兵器が見つからない';
+    if (busy.has(u.uid)) return `${WEAPON[u.weaponId].short} は派遣中`;
     if (u.hp < MIN_SORTIE_HP) return `${WEAPON[u.weaponId].short} は修理中`;
   }
   const c = sortieCost(s, squad);
@@ -659,8 +751,12 @@ export function bonusesFor(m: Mission, r: BattleReport) {
 }
 
 export function applyBattle(prev: GameState, missionId: number, r: BattleReport, squad: SquadPick[], now: number, crewIds: number[] = []) {
-  let s = tick(prev, now);
-  s = structuredClone(s);
+  const s = structuredClone(tick(prev, now));
+  return applyBattleCore(s, missionId, r, squad, now, crewIds);
+}
+
+/** 戦闘結果を s に直接反映する（時間は進めない） */
+function applyBattleCore(s: GameState, missionId: number, r: BattleReport, squad: SquadPick[], now: number, crewIds: number[]) {
   const m = s.missions.find((x) => x.id === missionId);
   const bonuses = m ? bonusesFor(m, r) : [];
   const mult = 1 + bonuses.reduce((a, b) => a + b.rate, 0);

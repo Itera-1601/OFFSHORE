@@ -1,4 +1,4 @@
-import { createInitialState, m2Defaults, m3Defaults, m4Defaults } from './game';
+import { createInitialState, dispatchDefaults, m2Defaults, m3Defaults, m4Defaults } from './game';
 import type { GameState } from './types';
 
 const KEY = 'offshore-save-v1';
@@ -23,6 +23,7 @@ export function loadGame(now: number): GameState {
           if (!s.tutorial) s.tutorial = { step: 0, done: true };
           if (s.raid === undefined) Object.assign(s, m4Defaults());
           if (!s.fragments) s.fragments = {};
+          if (!s.dispatches) Object.assign(s, dispatchDefaults());
           return s as GameState;
         }
       }

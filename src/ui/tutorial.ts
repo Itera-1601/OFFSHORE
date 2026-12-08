@@ -8,7 +8,7 @@ export interface TutorialStep {
   /** 条件を満たすと自動で次へ。なければ「次へ」ボタン */
   done?: (s: Snapshot) => boolean;
   /** 説明カードの位置 */
-  pos?: 'bl' | 'tl' | 'br' | 'center';
+  pos?: 'bl' | 'tl' | 'br' | 'tr' | 'center';
 }
 
 const hq = (s: Snapshot) => s.game.platforms.find((p) => p.q === 0 && p.r === 0);
@@ -57,14 +57,21 @@ export const TUTORIAL: TutorialStep[] = [
     done: (s) => s.ui.tab === 'squads',
   },
   {
-    title: '編成と弾薬',
-    text: '出撃する兵器と、積み込む弾を決める。弾は撃つたびに減り、使わなかった分は戻る。今回はこのまま「出撃」。',
+    title: '編成と出撃方法',
+    text: '出撃する兵器と積む弾を決める。出撃は2通り。「指揮する」は自分で配置と必殺技、「派遣」は見ずに時間で結果が届く。今回は「出撃して指揮する」。',
     target: '.panel .primary',
     done: (s) => s.ui.mode === 'battle',
   },
   {
-    title: 'オートバトル',
-    text: '部隊は自動で戦う。上の ×2・×4 で早送りできる。下のカードで耐久と残弾を確認しよう。',
+    title: '配置',
+    text: '下のカードを選んで緑のマスをタップすると、兵器の位置を変えられる。前列は先に敵とぶつかる。準備できたら「作戦開始」。',
+    target: '.deploy-start',
+    pos: 'tr',
+    done: (s) => s.battle?.phase === 'fight',
+  },
+  {
+    title: '必殺技',
+    text: 'カードの紫のゲージが溜まって光ったら、タップで必殺技。弾を多く使うが強力。「必殺技AUTO」で自動にもできる。×2・×4で早送り。',
     pos: 'br',
     done: (s) => !!s.ui.result,
   },

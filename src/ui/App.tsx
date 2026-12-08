@@ -25,6 +25,7 @@ const TABS: { id: Tab; label: string; note: string }[] = [
 export function App() {
   const snap = useStore((s) => s);
   const { game, ui } = snap;
+  const unread = (game.reports ?? []).filter((r) => !r.read).length;
   if (ui.screen === 'title') return <TitleScreen />;
   if (ui.mode === 'battle') {
     return (
@@ -65,6 +66,7 @@ export function App() {
             onClick={() => store.setTab(t.id)}
           >
             {t.label}
+            {t.id === 'missions' && unread > 0 && <span className="dot">{unread}</span>}
           </button>
         ))}
       </nav>
