@@ -53,13 +53,13 @@ export const TRAIT_NAME: Record<TraitId, string> = {
   leader: '指揮',
 };
 export const TRAIT_DESC: Record<TraitId, string> = {
-  swift: '足が速い',
+  swift: '足が速く、救出に早く駆けつける',
   precise: 'よく当たる',
-  quick: '命令への反応が速い',
+  quick: 'リロードが速い',
   tough: 'HPが多く、倒れても死ににくい',
-  stealthy: '警戒度を上げにくい。見張りを静かに倒せる',
-  eagle: '視界が広い。罠を見破る',
-  leader: '隊長にすると指揮ポイントが早く貯まる',
+  stealthy: '敵に狙われにくい',
+  eagle: '遠くの敵によく当たる',
+  leader: '部隊全員の命中が少し上がる',
 };
 const TRAIT_IDS = Object.keys(TRAIT_NAME) as TraitId[];
 

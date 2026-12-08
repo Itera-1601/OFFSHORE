@@ -161,10 +161,13 @@
     "color": "#7A5C6E",
     "maxCount": 1,
     "buildable": true,
-    "desc": "負傷した傭兵の回復を早める。",
+    "desc": "救急キットを作り、負傷した傭兵の回復を早める。",
     "cost": {
       "funds": 250,
       "steel": 120
+    },
+    "produces": {
+      "medkit": 1
     },
     "timeSec": 20,
     "milestone": "M1"

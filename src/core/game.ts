@@ -25,7 +25,7 @@ export const FOOD_PER_MERC_PER_HOUR = 2;
 // ---------- 初期状態 ----------
 export function createInitialState(now: number): GameState {
   const res = emptyResources();
-  Object.assign(res, { funds: 2000, fuel: 300, steel: 1200, electronics: 60, food: 400, ammo: 80 });
+  Object.assign(res, { funds: 2000, fuel: 300, steel: 1200, electronics: 60, food: 400, ammo: 80, medkit: 6 });
   const s: GameState = {
     version: 3,
     resources: res,

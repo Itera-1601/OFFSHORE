@@ -1,6 +1,6 @@
 import { headcount, mercCapacity } from '../core/game';
 import { TRUST_NAME, isInjured, isRecruited, trustTier } from '../core/people';
-import { TRAIT_DESC, TRAIT_NAME, battleStats, lagOf, soldierOf } from '../core/ops/gear';
+import { TRAIT_DESC, TRAIT_NAME, battleStats, soldierOf } from '../core/ops/gear';
 import type { Snapshot } from '../store';
 import { fmtTime } from './format';
 
@@ -50,7 +50,7 @@ export function PeopleView({ snap }: { snap: Snapshot }) {
                   </span>
                 </div>
                 <p className="desc">
-                  HP {bs.hp}・命中×{bs.acc.toFixed(2)}・反応 {lagOf(st.power, st.traits, m.trust, false)}秒
+                  HP {bs.hp}・命中×{bs.acc.toFixed(2)}・足 {bs.speed}
                   {st.traits.length > 0 && `　${st.traits.map((t) => TRAIT_DESC[t]).join('／')}`}
                 </p>
                 {rec && <p className="reason">勧誘中 残り {fmtTime(m.recruitUntil - now)}</p>}
@@ -69,13 +69,13 @@ export function PeopleView({ snap }: { snap: Snapshot }) {
           <dt>勧誘中</dt><dd>{recruiting}人</dd>
         </dl>
         <h2>戦闘力</h2>
-        <p className="desc">HP・命中・足の速さ・命令への反応がまとめて上がる。数字は小銃を持ったときのもの。</p>
+        <p className="desc">HP・命中・足の速さがまとめて上がる。数字は小銃を持ったときのもの。</p>
         <h2>特性</h2>
-        <p className="desc">1人に1〜2個。俊足・精密・即応・頑丈・隠密上手・目がいい・指揮。</p>
+        <p className="desc">1人に1〜2個。俊足・精密・即応・頑丈・隠密上手・目がいい・指揮。それぞれの効果は一覧に書いてある。</p>
         <h2>信頼度</h2>
-        <p className="desc">不信 → 普通 → 忠誠 → 心酔。高いほど命令への反応が速い。作戦に成功すると上がり、食料が尽きると下がる。不信だと任務に出せず、続くと脱走する。</p>
+        <p className="desc">不信 → 普通 → 忠誠 → 心酔。任務に成功すると上がり、食料が尽きると下がる。不信だと任務に出せず、続くと脱走する。</p>
         <h2>捕虜</h2>
-        <p className="desc">作戦で見つけた捕虜を連れ帰ると、勧誘中の傭兵として加わる。</p>
+        <p className="desc">任務に成功すると、捕虜を連れ帰ることがある。勧誘中の傭兵として加わる。</p>
       </aside>
     </>
   );

@@ -179,3 +179,5 @@
 .ops .act small { font-size: 11px; color: #3a2a08; }
 .ops .act:disabled { background: #2b4560; color: #8aa0b5; opacity: 1; }
 .ops .act:disabled small { color: #8aa0b5; }
+
+.ops .btn.step { min-width: 48px; min-height: 44px; padding: 0 6px; font-size: 15px; }

@@ -19,7 +19,7 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 /** 上の帯に出す資源（今のゲームで使うものだけ） */
-const SHOWN: (keyof Resources)[] = ['funds', 'steel', 'electronics', 'food', 'ammo'];
+const SHOWN: (keyof Resources)[] = ['funds', 'steel', 'electronics', 'food', 'ammo', 'medkit'];
 
 export function App() {
   const snap = useStore((s) => s);

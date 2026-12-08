@@ -24,6 +24,7 @@ export function loadGame(now: number): GameState {
           if (s.raid === undefined) Object.assign(s, m4Defaults());
           if (!s.fragments) s.fragments = {};
           if (!s.dispatches) Object.assign(s, dispatchDefaults());
+          if (s.resources.medkit === undefined) s.resources.medkit = 6;
           return s as GameState;
         }
       }

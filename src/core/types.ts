@@ -5,7 +5,7 @@ import type { Mission } from './missions';
 import type { Merc } from './people';
 import type { Dispatch, ReportEntry } from './game';
 
-export type ResourceId = 'funds' | 'fuel' | 'steel' | 'electronics' | 'food' | 'ammo' | 'rare';
+export type ResourceId = 'funds' | 'fuel' | 'steel' | 'electronics' | 'food' | 'ammo' | 'medkit' | 'rare';
 export type Resources = Record<ResourceId, number>;
 
 export interface ResourceDef {
@@ -114,5 +114,5 @@ export interface GameState {
 }
 
 export const emptyResources = (): Resources => ({
-  funds: 0, fuel: 0, steel: 0, electronics: 0, food: 0, ammo: 0, rare: 0,
+  funds: 0, fuel: 0, steel: 0, electronics: 0, food: 0, ammo: 0, medkit: 0, rare: 0,
 });

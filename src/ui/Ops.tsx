@@ -4,8 +4,8 @@ import { busyMercs } from '../core/game';
 import { TRUST_NAME, trustTier } from '../core/people';
 import { GUNS, GUN_IDS, TRAIT_DESC, TRAIT_NAME, battleStats, mark, soldierOf, type GunId } from '../core/ops/gear';
 import {
-  AREAS, AREA_NAME, AREA_W, OBJECTIVE_DESC, OBJECTIVE_NAME, OP_MAX_AMMO, OP_MEDKITS, STATE_NAME, WORLD_H, WORLD_W,
-  candidates, healBlocker, hideBlocker, objectiveOf, rescueBlocker, type Fighter, type Sortie,
+  AREAS, AREA_NAME, AREA_W, MEDKIT_WEIGHT, OBJECTIVE_DESC, OBJECTIVE_NAME, STATE_NAME, WORLD_H, WORLD_W,
+  candidates, carryCap, loadBlocker, loadWeight, healBlocker, hideBlocker, objectiveOf, rescueBlocker, type Fighter, type Sortie,
 } from '../core/ops/sortie';
 import { store, type Snapshot } from '../store';
 import { resName } from './format';
@@ -32,7 +32,10 @@ function Prep({ snap }: { snap: Snapshot }) {
   const cands = candidates(game, now, busyMercs(game));
   if (!m) return <p>任務が見つからない</p>;
   const obj = objectiveOf(m);
-  const ammo = Math.min(OP_MAX_AMMO, Math.floor(game.resources.ammo));
+  const load = prep.load;
+  const cap = carryCap(Math.max(1, prep.picks.length));
+  const weight = loadWeight(load.ammo, load.medkits);
+  const why = prep.picks.length === 0 ? '隊員を選ぶ' : loadBlocker(game, prep.picks.length, load);
   return (
     <>
       <div className="opbar">
@@ -69,7 +72,7 @@ function Prep({ snap }: { snap: Snapshot }) {
               const merc = p && game.mercs.find((x) => x.id === p.mercId);
               if (!p || !merc) {
                 return (
-                  <div key={i} className="box muted" style={{ minHeight: 140, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <div key={i} className="box muted" style={{ minHeight: 110, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     空き（左から選ぶ）
                   </div>
                 );
@@ -78,12 +81,12 @@ function Prep({ snap }: { snap: Snapshot }) {
               const g = GUNS[p.gun];
               const bs = battleStats(st.power, st.traits, p.gun);
               return (
-                <div key={i} className="box" style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                <div key={i} className="box" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                   <span style={{ fontSize: 16 }}>
                     {merc.name}
                     <span className="amber" style={{ fontSize: 13 }}>　戦闘力 {st.power}</span>
                   </span>
-                  <span className="sub">{st.traits.map((t) => `${TRAIT_NAME[t]}（${TRAIT_DESC[t]}）`).join('・')}</span>
+                  <span className="sub" title={st.traits.map((t) => TRAIT_DESC[t]).join('／')}>{st.traits.map((t) => TRAIT_NAME[t]).join('・')}：{st.traits.map((t) => TRAIT_DESC[t]).join('／')}</span>
                   <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                     {GUN_IDS.map((gid) => (
                       <button key={gid} type="button" className={`gunbtn${p.gun === gid ? ' on' : ''}`} onClick={() => store.opSetGun(merc.id, gid)}>
@@ -91,27 +94,50 @@ function Prep({ snap }: { snap: Snapshot }) {
                       </button>
                     ))}
                   </div>
-                  <span className="sub">
-                    {g.name}：近{mark(g.range[0])} 中{mark(g.range[1])} 遠{mark(g.range[2])}・弾倉{g.mag}・リロード{g.reload}秒
+                  <span className="good" style={{ fontSize: 12 }}>
+                    {g.name} 近{mark(g.range[0])}中{mark(g.range[1])}遠{mark(g.range[2])}・HP {bs.hp}・命中×{bs.acc.toFixed(2)}
                   </span>
-                  <span className="good" style={{ fontSize: 12 }}>HP {bs.hp}・命中×{bs.acc.toFixed(2)}　{g.desc}</span>
                 </div>
               );
             })}
           </div>
-          <div className="box" style={{ display: 'flex', gap: 18, alignItems: 'center', flexWrap: 'wrap', fontSize: 15 }}>
-            <span>持ち物：弾薬 <span className="amber">{ammo}</span>（本部から）</span>
-            <span>救急キット {OP_MEDKITS}</span>
+          <div className="box" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
+              <Stepper label="弾薬" value={load.ammo} stock={Math.floor(game.resources.ammo)} steps={[-10, -1, 1, 10]} onStep={(d) => store.opLoad('ammo', d)} />
+              <Stepper label="救急キット" value={load.medkits} stock={Math.floor(game.resources.medkit ?? 0)} steps={[-1, 1]} onStep={(d) => store.opLoad('medkits', d)} />
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span className="sub">積載</span>
+              <span className="hpbig grow"><span style={{ width: `${Math.min(100, (weight / cap) * 100)}%`, background: weight > cap ? '#ff6b5b' : '#f2b33d' }} /></span>
+              <span className={weight > cap ? 'bad' : 'amber'}>{weight} / {cap}</span>
+            </div>
+            <span className="sub">1人あたり{cap / Math.max(1, prep.picks.length)}運べる。弾薬1＝1、救急キット1＝{MEDKIT_WEIGHT}。使わなかった分は本部に戻る。</span>
           </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 'auto' }}>
             <button type="button" className="btn big" onClick={() => store.opCancel()}>やめる</button>
-            <button type="button" className="btn primary big grow" disabled={prep.picks.length === 0 || ammo <= 0} onClick={() => store.opStart()}>
-              {ammo <= 0 ? '弾薬がない' : `${prep.picks.length}人で出撃する`}
+            <button type="button" className="btn primary big grow" disabled={!!why} onClick={() => store.opStart()}>
+              {why ?? `${prep.picks.length}人で出撃する`}
             </button>
           </div>
         </div>
       </div>
     </>
+  );
+}
+
+function Stepper({ label, value, stock, steps, onStep }: { label: string; value: number; stock: number; steps: number[]; onStep: (d: number) => void }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+      <span style={{ fontSize: 15, minWidth: 80 }}>{label}</span>
+      {steps.filter((d) => d < 0).map((d) => (
+        <button key={d} type="button" className="btn step" onClick={() => onStep(d)} aria-label={`${label}を${-d}減らす`}>{d}</button>
+      ))}
+      <span className="amber" style={{ fontSize: 20, minWidth: 40, textAlign: 'center' }}>{value}</span>
+      {steps.filter((d) => d > 0).map((d) => (
+        <button key={d} type="button" className="btn step" onClick={() => onStep(d)} aria-label={`${label}を${d}増やす`}>+{d}</button>
+      ))}
+      <span className="sub">（在庫 {stock}）</span>
+    </div>
   );
 }
 
@@ -282,7 +308,7 @@ function Battle({ so, snap }: { so: Sortie; snap: Snapshot }) {
               ) : (
                 <>
                   <span className="hpbig"><span style={{ width: `${(a.hp / a.maxHp) * 100}%`, background: hpColor(a.hp, a.maxHp) }} /></span>
-                  <small>HP {Math.ceil(a.hp)}/{a.maxHp}・{STATE_NAME[a.state]}{a.reloadUntil > so.t ? '・装填中' : ''}</small>
+                  <small>HP {Math.ceil(a.hp)}/{a.maxHp}・{STATE_NAME[a.state]}{a.inCover ? '・遮蔽の陰' : ''}{a.reloadUntil > so.t ? '・装填中' : ''}</small>
                 </>
               )}
             </button>
@@ -313,7 +339,7 @@ function Summary({ snap }: { snap: Snapshot }) {
       <div className="box">
         <span style={{ fontSize: 22 }} className={s.result === 'success' ? 'good' : s.result === 'fail' ? 'bad' : 'amber'}>{head}</span>
         <span style={{ fontSize: 16 }}>{s.title}</span>
-        <span>撃破 <b className="amber">{s.kills}</b>・使った弾薬 {s.ammoUsed}</span>
+        <span>撃破 <b className="amber">{s.kills}</b>・使った弾薬 {s.ammoUsed}・使った救急キット {s.medkitsUsed}</span>
         <span className="muted">
           手に入れたもの：
           {Object.entries(s.gained).filter(([k]) => k !== 'ammo').map(([k, v]) => `${resName(k as never)} +${v}`).join('・') || 'なし'}

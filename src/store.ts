@@ -20,8 +20,8 @@ import { mercCapacity, busyMercs, hqUpgradeTarget, startHqBuild } from './core/g
 import { suggestGun, soldierOf, type GunId } from './core/ops/gear';
 
 import {
-  DT, applySortie, candidates, createSortie, heal, rescue, retreat as retreatSortie, step, toggleHide,
-  type Sortie, type SortieSummary, type SquadChoice,
+  DT, applySortie, candidates, createSortie, defaultLoad, loadBlocker, heal, rescue, retreat as retreatSortie, step, toggleHide,
+  type Load, type Sortie, type SortieSummary, type SquadChoice,
 } from './core/ops/sortie';
 import { playEvents } from './ui/sound';
 
@@ -39,7 +39,7 @@ export interface UIState {
   screen: 'title' | 'game';
   hasSave: boolean;
   deploySel: number | null; // 配置フェーズで選んでいる兵器（戦闘内ID）
-  opPrep: { missionId: number; picks: SquadChoice[] } | null;
+  opPrep: { missionId: number; picks: SquadChoice[]; load: Load } | null;
   opSel: number | null;
   opSummary: SortieSummary | null;
 }
@@ -531,7 +531,7 @@ class Store {
       .sort((a, b) => b.p - a.p)
       .slice(0, 4);
     const picks = cands.map(({ m }, i) => ({ mercId: m.id, gun: suggestGun(m, i) }));
-    this.setUI({ mode: 'op', opPrep: { missionId, picks }, opSummary: null, opSel: null, speed: 1 });
+    this.setUI({ mode: 'op', opPrep: { missionId, picks, load: defaultLoad(g, Math.max(1, picks.length)) }, opSummary: null, opSel: null, speed: 1 });
   }
 
   opTogglePick(mercId: number) {
@@ -553,6 +553,16 @@ class Store {
     this.setUI({ opPrep: { ...prep, picks: prep.picks.map((p) => (p.mercId === mercId ? { ...p, gun } : p)) } });
   }
 
+  /** 持ち物を増やす・減らす */
+  opLoad(kind: keyof Load, delta: number) {
+    const prep = this.snap.ui.opPrep;
+    if (!prep) return;
+    const g = this.snap.game;
+    const stock = kind === 'ammo' ? Math.floor(g.resources.ammo) : Math.floor(g.resources.medkit ?? 0);
+    const v = Math.max(0, Math.min(stock, prep.load[kind] + delta));
+    this.setUI({ opPrep: { ...prep, load: { ...prep.load, [kind]: v } } });
+  }
+
   opCancel() {
     this.setUI({ mode: 'base', opPrep: null, tab: 'missions' });
   }
@@ -562,7 +572,12 @@ class Store {
     const g = this.snap.game;
     const m = g.missions.find((x) => x.id === prep?.missionId);
     if (!prep || !m || prep.picks.length === 0) return;
-    this.snap = { ...this.snap, so: createSortie(g, m, prep.picks) };
+    const why = loadBlocker(g, prep.picks.length, prep.load);
+    if (why) {
+      this.toast(why, true);
+      return;
+    }
+    this.snap = { ...this.snap, so: createSortie(g, m, prep.picks, prep.load) };
     this.setUI({ opPrep: null, opSel: null });
   }
 
