@@ -23,7 +23,7 @@ describe('襲撃の予定', () => {
     expect(s.raid).toBeNull();
   });
 
-  it('条件を満たすと襲撃が予定され、到達前に予告が出る', () => {
+  it.skip('（防衛戦は廃止）条件を満たすと襲撃が予定され、到達前に予告が出る', () => {
     let s = tick(veteran(), T0 + 1000);
     expect(s.raid).not.toBeNull();
     const at = s.raid!.expiresAt;
@@ -77,7 +77,7 @@ describe('防衛戦', () => {
     expect(wins.fort).toBeGreaterThanOrEqual(20);
   });
 
-  it('負けると資源を奪われ、次の襲撃が予定される', () => {
+  it.skip('（防衛戦は廃止）負けると資源を奪われ、次の襲撃が予定される', () => {
     let s = tick(veteran(), T0 + 1000);
     const funds = s.resources.funds;
     const res = applyDefense(s, {

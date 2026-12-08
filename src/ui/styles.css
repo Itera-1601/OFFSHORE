@@ -37,7 +37,7 @@ body, button {
   color: var(--text);
 }
 
-#game { position: fixed; inset: 0; }
+#game { position: fixed; inset: 0; background: radial-gradient(ellipse at 50% 40%, #12324a 0%, #0b1622 70%); }
 #game canvas { image-rendering: pixelated; }
 
 #ui {

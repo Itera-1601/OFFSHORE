@@ -16,7 +16,7 @@ import { trustTier, type Merc } from './core/people';
 import { clearSave, hasSave, loadGame, saveGame } from './core/save';
 import { TUTORIAL } from './ui/tutorial';
 import type { FacilityId, GameState } from './core/types';
-import { mercCapacity, busyMercs } from './core/game';
+import { mercCapacity, busyMercs, hqUpgradeTarget, startHqBuild } from './core/game';
 import { suggestGun, soldierOf, type GunId } from './core/ops/gear';
 import {
   applyOperation, createOperation, endBattle, moveTo, opCandidates, retreatOp,
@@ -201,6 +201,17 @@ class Store {
   }
   build(h: Hex, type: FacilityId) {
     this.apply(startBuild(this.fresh(), h, type, Date.now()));
+  }
+  hqBuild(type: FacilityId) {
+    this.apply(startHqBuild(this.fresh(), type, Date.now()));
+  }
+  hqUpgrade(type: FacilityId) {
+    const t = hqUpgradeTarget(this.fresh(), type);
+    if (!t) {
+      this.toast('工事中か、まだ建っていない', true);
+      return;
+    }
+    this.upgrade({ q: t.q, r: t.r });
   }
   expand(h: Hex) {
     this.apply(startExpand(this.fresh(), h, Date.now()));

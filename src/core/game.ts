@@ -310,7 +310,8 @@ export function tick(prev: GameState, now: number): GameState {
 }
 
 // ---------- 襲撃 ----------
-export const raidsEnabled = (s: GameState) => !!s.tutorial?.done && hqLevel(s) >= 2;
+/** 拠点の防衛戦は廃止（人材と作戦に集中する） */
+export const raidsEnabled = (_s: GameState) => false;
 
 function scheduleRaid(s: GameState, now: number) {
   if (s.raid || !raidsEnabled(s)) return;
@@ -894,4 +895,42 @@ export function resolveRecon(prev: GameState, missionId: number, now: number) {
     injured: [],
   };
   return { state: s, summary };
+}
+
+// ───────── 本部（施設の一覧から建てる・強化する） ─────────
+
+/** 本部の画面に出す施設 */
+export const HQ_FACILITIES: FacilityId[] = ['hq', 'barracks', 'farm', 'warehouse', 'arsenal', 'intel', 'medbay'];
+
+export const instancesOf = (s: GameState, type: FacilityId) =>
+  s.platforms.filter((p) => p.facility?.type === type || (p.job?.kind === 'build' && p.job.facility === type));
+
+/** 新しく建てられない理由（甲板は自動で用意するので気にしない） */
+export function hqBuildBlocker(s: GameState, type: FacilityId): string | null {
+  const def = FACILITY[type];
+  if (!def.buildable) return '建設できない';
+  if (countOf(s, type) >= def.maxCount) return `最大${def.maxCount}つまで`;
+  if (activeJobs(s) >= BUILD_SLOTS) return `同時に工事できるのは${BUILD_SLOTS}件まで`;
+  if (!canAfford(s, costFor(def, 1))) return '資源が足りない';
+  return null;
+}
+
+export function startHqBuild(prev: GameState, type: FacilityId, now: number): Result {
+  const why = hqBuildBlocker(prev, type);
+  if (why) return { ok: false, reason: why };
+  const s = structuredClone(prev);
+  let p = s.platforms.find((x) => !x.facility && !x.job);
+  if (!p) {
+    const h = expansionSlots(s)[0];
+    s.platforms.push({ q: h.q, r: h.r });
+    p = s.platforms[s.platforms.length - 1];
+  }
+  return startBuild(s, { q: p.q, r: p.r }, type, now);
+}
+
+/** 強化する施設（同じ種類が複数あればレベルの低いもの） */
+export function hqUpgradeTarget(s: GameState, type: FacilityId) {
+  return s.platforms
+    .filter((p) => p.facility?.type === type && !p.job)
+    .sort((a, b) => a.facility!.level - b.facility!.level)[0];
 }

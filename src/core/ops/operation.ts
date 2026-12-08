@@ -165,6 +165,8 @@ const TEMPLATES: Template[] = [
   },
 ];
 
+export const placeOf = (m: Mission) => TEMPLATES[m.seed % TEMPLATES.length].place;
+
 const KIND_POOL: NodeKind[] = ['fight', 'fight', 'fight', 'watch', 'watch', 'supply', 'supply', 'prisoner', 'trap', 'empty'];
 
 export const objectiveOf = (m: Mission): Objective =>

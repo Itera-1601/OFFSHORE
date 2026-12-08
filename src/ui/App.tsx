@@ -1,86 +1,57 @@
 import { useState } from 'react';
 import {
-  BUILD_SLOTS, activeJobs, buildBlocker, buildableFacilities, capOf, costFor, countOf,
-  expandBlocker, findPlatform, hqLevel, mercCapacity, platformCost, platformLimit, platformTime,
-  rates, timeFor, upgradeBlocker,
+  BUILD_SLOTS, HQ_FACILITIES, activeJobs, capOf, costFor, countOf, hqBuildBlocker, hqLevel, hqUpgradeTarget, instancesOf,
+  levelCap, mercCapacity, rates, timeFor, upgradeBlocker,
 } from '../core/game';
-import type { Hex } from '../core/hex';
-import { FACILITY, RESOURCES, type GameState, type Job, type Resources } from '../core/types';
+import { FACILITY, RESOURCES, type FacilityId, type GameState, type Job, type Resources } from '../core/types';
 import { store, useStore, type Tab } from '../store';
 import { effectText } from './effects';
-import { BattleHUD, MissionsView, ResultModal, SquadView, WeaponsView } from './Military';
-import { PeopleView } from './People';
-import { DefensePanel, RaidBanner, RaidOverview } from './Defense';
 import { TitleScreen, TutorialOverlay } from './Intro';
+import { MissionsView } from './Missions';
 import { OpsScreen } from './Ops';
+import { PeopleView } from './People';
 import { fmtDuration, fmtNum, fmtTime, resColor, resName, signed } from './format';
 
-const TABS: { id: Tab; label: string; note: string }[] = [
-  { id: 'base', label: '基地', note: '' },
-  { id: 'missions', label: '任務', note: '' },
-  { id: 'squads', label: '部隊', note: '' },
-  { id: 'weapons', label: '兵器', note: '' },
-  { id: 'people', label: '人材', note: '' },
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'base', label: '本部' },
+  { id: 'missions', label: '任務' },
+  { id: 'people', label: '人材' },
 ];
+
+/** 上の帯に出す資源（今のゲームで使うものだけ） */
+const SHOWN: (keyof Resources)[] = ['funds', 'steel', 'electronics', 'food', 'ammo'];
 
 export function App() {
   const snap = useStore((s) => s);
   const { game, ui } = snap;
-  const unread = (game.reports ?? []).filter((r) => !r.read).length;
   if (ui.screen === 'title') return <TitleScreen />;
+  const toast = ui.toast && (
+    <div key={ui.toast.id} className={`toast${ui.toast.bad ? ' bad' : ''}`} role="status">
+      {ui.toast.text}
+    </div>
+  );
   if (ui.mode === 'op') {
     return (
       <>
         <OpsScreen snap={snap} />
         <TutorialOverlay />
-        {ui.toast && (
-          <div key={ui.toast.id} className={`toast${ui.toast.bad ? ' bad' : ''}`} role="status">
-            {ui.toast.text}
-          </div>
-        )}
+        {toast}
       </>
     );
   }
-  if (ui.mode === 'battle') {
-    return (
-      <>
-        <BattleHUD />
-        <ResultModal game={game} />
-      <TutorialOverlay />
-        <TutorialOverlay />
-      </>
-    );
-  }
+  const tab = TABS.some((t) => t.id === ui.tab) ? ui.tab : 'base';
   return (
     <>
       <TopBar game={game} />
-      {ui.tab === 'base' && <RaidBanner />}
-      {ui.tab === 'base' && (
-        <aside className="panel">
-          <Panel game={game} sel={ui.selected} now={snap.now} />
-        </aside>
-      )}
-      {ui.tab === 'missions' && <MissionsView snap={snap} />}
-      {ui.tab === 'squads' && <SquadView snap={snap} />}
-      {ui.tab === 'weapons' && <WeaponsView snap={snap} />}
-      {ui.tab === 'people' && <PeopleView snap={snap} />}
-      <ResultModal game={game} />
+      {tab === 'base' && <HqView game={game} now={snap.now} />}
+      {tab === 'missions' && <MissionsView snap={snap} />}
+      {tab === 'people' && <PeopleView snap={snap} />}
       <TutorialOverlay />
-      {ui.toast && (
-        <div key={ui.toast.id} className={`toast${ui.toast.bad ? ' bad' : ''}`} role="status">
-          {ui.toast.text}
-        </div>
-      )}
+      {toast}
       <nav className="tabs">
         {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            className={`tab${ui.tab === t.id ? ' on' : ''}`}
-            onClick={() => store.setTab(t.id)}
-          >
+          <button key={t.id} type="button" className={`tab${tab === t.id ? ' on' : ''}`} onClick={() => store.setTab(t.id)}>
             {t.label}
-            {t.id === 'missions' && unread > 0 && <span className="dot">{unread}</span>}
           </button>
         ))}
       </nav>
@@ -92,9 +63,9 @@ function TopBar({ game }: { game: GameState }) {
   return (
     <header className="topbar">
       <span className="brand">OFFSHORE</span>
-      {RESOURCES.map((r) => {
+      {RESOURCES.filter((r) => SHOWN.includes(r.id)).map((r) => {
         const v = game.resources[r.id];
-        const full = v >= capOf(game, r.id) && r.id !== 'rare';
+        const full = v >= capOf(game, r.id);
         return (
           <span key={r.id} className="chip" title={`${r.name} ${fmtNum(v)} / ${fmtNum(capOf(game, r.id))}`}>
             <i style={{ background: r.color }} aria-hidden="true" />
@@ -147,96 +118,81 @@ function ActionButton({ label, blocker, onClick }: { label: string; blocker: str
   );
 }
 
-function Panel({ game, sel, now }: { game: GameState; sel: Hex | null; now: number }) {
-  if (!sel) return <Overview game={game} />;
-  const p = findPlatform(game, sel);
+// ───────── 本部：施設の一覧 ─────────
 
-  // 増設できる空きマス
-  if (!p) {
-    return (
-      <>
-        <h1>甲板の増設</h1>
-        <p className="desc">六角形の甲板を1枚増やす。増やした甲板に施設を1つ建てられる。</p>
-        <p className="kv">甲板 {game.platforms.length} / {platformLimit(game)} 枚</p>
-        <Cost game={game} cost={platformCost(game)} />
-        <p className="kv">工期 {fmtDuration(platformTime(game))}</p>
-        <ActionButton label="増設する" blocker={expandBlocker(game, sel)} onClick={() => store.expand(sel)} />
-      </>
-    );
-  }
-
-  if (p.job && p.job.kind !== 'upgrade') {
-    const name = p.job.kind === 'build' ? FACILITY[p.job.facility].name : '甲板';
-    return (
-      <>
-        <h1>{name}</h1>
-        <p className="desc">建設中</p>
-        <JobProgress job={p.job} now={now} />
-      </>
-    );
-  }
-
-  // 空き甲板：建設メニュー
-  if (!p.facility) {
-    return (
-      <>
-        <h1>空き甲板</h1>
-        <p className="desc">建てる施設を選ぶ。工事は同時に{BUILD_SLOTS}件まで。</p>
-        <DefensePanel h={sel} />
-        <ul className="buildlist">
-          {buildableFacilities().map((def) => {
-            const blocker = buildBlocker(game, p, def.id);
-            return (
-              <li key={def.id}>
-                <div className="row">
-                  <i style={{ background: def.color }} aria-hidden="true" />
-                  <b>{def.name}</b>
-                  <small>
-                    {countOf(game, def.id)}/{def.maxCount}・{fmtDuration(timeFor(def, 1))}
-                  </small>
-                </div>
-                <p className="eff">{effectText(def.id, 1)}</p>
-                <Cost game={game} cost={costFor(def, 1)} />
-                <button type="button" className="small" disabled={!!blocker} onClick={() => store.build(sel, def.id)}>
-                  {blocker ?? '建設する'}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </>
-    );
-  }
-
-  const def = FACILITY[p.facility.type];
-  const lv = p.facility.level;
+function HqView({ game, now }: { game: GameState; now: number }) {
+  const [sel, setSel] = useState<FacilityId | null>(null);
   return (
     <>
-      <div className="head">
-        <i style={{ background: def.color }} aria-hidden="true" />
-        <div>
-          <h1>{def.name}</h1>
-          <span className="lv">Lv{lv}</span>
+      <section className="center">
+        <div className="center-head">
+          <h2>本部の施設</h2>
+          <small>工事 {activeJobs(game)} / {BUILD_SLOTS} 件・司令部 Lv{hqLevel(game)}（ほかの施設のレベル上限）</small>
         </div>
-      </div>
+        <div className="cards">
+          {HQ_FACILITIES.map((id) => {
+            const def = FACILITY[id];
+            const list = instancesOf(game, id);
+            const built = list.filter((p) => p.facility);
+            const lv = Math.max(0, ...built.map((p) => p.facility!.level));
+            const job = list.find((p) => p.job)?.job;
+            return (
+              <button key={id} type="button" className={`mcard hq-${id}${sel === id ? ' on' : ''}`} onClick={() => setSel(id)}>
+                <div className="row">
+                  <b>{def.name}</b>
+                  <span className="stars">{built.length === 0 ? (job ? '建設中' : '未建設') : `Lv${lv}${def.maxCount > 1 ? ` ×${built.length}` : ''}`}</span>
+                </div>
+                <small>{built.length ? effectText(id, lv) : def.desc}</small>
+                {job && <JobProgress job={job} now={now} />}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+      <aside className="panel">{sel ? <FacilityPanel game={game} id={sel} now={now} /> : <Overview game={game} />}</aside>
+    </>
+  );
+}
+
+function FacilityPanel({ game, id, now }: { game: GameState; id: FacilityId; now: number }) {
+  const def = FACILITY[id];
+  const built = instancesOf(game, id).filter((p) => p.facility);
+  const jobs = instancesOf(game, id).filter((p) => p.job);
+  const target = hqUpgradeTarget(game, id);
+  const next = target ? target.facility!.level + 1 : 1;
+  const canMore = countOf(game, id) < def.maxCount;
+  return (
+    <>
+      <h1>{def.name}</h1>
       <p className="desc">{def.desc}</p>
-      <p className="eff">今：{effectText(def.id, lv)}</p>
-      {p.job?.kind === 'upgrade' ? (
-        <>
-          <p className="kv">Lv{p.job.targetLevel} に強化中</p>
-          <JobProgress job={p.job} now={now} />
-        </>
-      ) : lv < 10 ? (
-        <div className="next">
-          <p className="eff">Lv{lv + 1}：{effectText(def.id, lv + 1)}</p>
-          <Cost game={game} cost={costFor(def, lv + 1)} />
-          <p className="kv">工期 {fmtDuration(timeFor(def, lv + 1))}</p>
-          <ActionButton label={`Lv${lv + 1} に強化`} blocker={upgradeBlocker(game, p)} onClick={() => store.upgrade(sel)} />
+      {built.map((p, i) => (
+        <p key={i} className="kv">
+          {built.length > 1 ? `${i + 1}つ目：` : ''}Lv{p.facility!.level}・{effectText(id, p.facility!.level)}
+        </p>
+      ))}
+      {jobs.map((p, i) => (
+        <div key={'j' + i}>
+          <p className="kv">{p.job!.kind === 'build' ? '建設中' : `Lv${(p.job as { targetLevel?: number }).targetLevel} に強化中`}</p>
+          <JobProgress job={p.job!} now={now} />
         </div>
-      ) : (
-        <p className="kv">最大レベル</p>
+      ))}
+      {target && (
+        <>
+          <h2>Lv{next} に強化</h2>
+          <p className="kv">{effectText(id, next)}</p>
+          <Cost game={game} cost={costFor(def, next)} />
+          <p className="kv">工期 {fmtDuration(timeFor(def, next))}{id !== 'hq' && next > levelCap(game, id) ? '（司令部のレベルが足りない）' : ''}</p>
+          <ActionButton label={`Lv${next} に強化`} blocker={upgradeBlocker(game, target)} onClick={() => store.hqUpgrade(id)} />
+        </>
       )}
-      <DefensePanel h={sel} />
+      {canMore && (
+        <>
+          <h2>{built.length ? 'もう1つ建てる' : '建設する'}</h2>
+          <Cost game={game} cost={costFor(def, 1)} />
+          <p className="kv">工期 {fmtDuration(timeFor(def, 1))}</p>
+          <ActionButton label={built.length ? '増設する' : '建設する'} blocker={hqBuildBlocker(game, id)} onClick={() => store.hqBuild(id)} />
+        </>
+      )}
     </>
   );
 }
@@ -247,25 +203,29 @@ function Overview({ game }: { game: GameState }) {
   const hungry = r.food < 0 && game.resources.food < 50;
   return (
     <>
-      <h1>基地概況</h1>
-      <p className="desc">六角形をタップして施設を選ぶ。「＋」で甲板を増設。ドラッグで地図を動かせる。</p>
+      <h1>本部</h1>
+      <p className="desc">施設を選ぶと、強化や建設ができる。工事は時間で進み、アプリを閉じている間も進む。</p>
       <dl className="stats">
         <dt>司令部</dt><dd>Lv{hqLevel(game)}</dd>
-        <dt>甲板</dt><dd>{game.platforms.length} / {platformLimit(game)} 枚</dd>
         <dt>工事</dt><dd>{activeJobs(game)} / {BUILD_SLOTS} 件</dd>
         <dt>傭兵</dt><dd>{game.mercs.length} / {mercCapacity(game)} 人</dd>
       </dl>
       <h2>毎時の収支</h2>
       <dl className="stats">
-        {RESOURCES.filter((x) => r[x.id] !== 0).map((x) => (
+        {RESOURCES.filter((x) => SHOWN.includes(x.id) && r[x.id] !== 0).map((x) => (
           <span key={x.id} className="pair">
             <dt>{x.name}</dt>
             <dd className={r[x.id] < 0 ? 'neg' : ''}>{signed(r[x.id])}</dd>
           </span>
         ))}
       </dl>
-      {hungry && <p className="reason">食料が尽きそう。養殖プラントを増やそう。</p>}
-      <RaidOverview />
+      {hungry && <p className="reason">食料が尽きそう。養殖プラントを強化しよう。</p>}
+      <h2>最近の出来事</h2>
+      <ul className="reports">
+        {game.notices.slice(-4).reverse().map((n) => (
+          <li key={n.id} className="desc">{n.text}</li>
+        ))}
+      </ul>
       <h2>メニュー</h2>
       <div className="dev">
         <button type="button" className="small" onClick={() => store.toTitle()}>タイトルへ</button>
