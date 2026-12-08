@@ -1,0 +1,56 @@
+[
+  {
+    "id": "hq", "name": "司令部", "short": "司令部", "color": "#7A4E2D", "maxCount": 1, "buildable": false,
+    "desc": "全施設のレベル上限と、甲板の数を決める。請負の小口収入で資金と鋼材が入る。",
+    "cost": { "funds": 600, "steel": 400 }, "timeSec": 40,
+    "produces": { "funds": 120, "steel": 40 }, "milestone": "M1"
+  },
+  {
+    "id": "barracks", "name": "兵舎", "short": "兵舎", "color": "#3E6B4A", "maxCount": 1, "buildable": true,
+    "desc": "傭兵を抱えられる人数が増える。",
+    "cost": { "funds": 250, "steel": 150 }, "timeSec": 20, "milestone": "M1"
+  },
+  {
+    "id": "rig", "name": "採掘リグ", "short": "採掘", "color": "#8A3B2E", "maxCount": 3, "buildable": true,
+    "desc": "海底から燃料を汲み上げる。",
+    "cost": { "funds": 200, "steel": 120 }, "timeSec": 15,
+    "produces": { "fuel": 90 }, "milestone": "M1"
+  },
+  {
+    "id": "farm", "name": "養殖プラント", "short": "養殖", "color": "#2D6A6A", "maxCount": 3, "buildable": true,
+    "desc": "魚と海藻を育てて食料を作る。傭兵は1人あたり毎時2の食料を消費する。",
+    "cost": { "funds": 180, "steel": 100 }, "timeSec": 15,
+    "produces": { "food": 40 }, "milestone": "M1"
+  },
+  {
+    "id": "warehouse", "name": "資材倉庫", "short": "倉庫", "color": "#6B6F3A", "maxCount": 1, "buildable": true,
+    "desc": "資源を保管できる上限が増える。",
+    "cost": { "funds": 220, "steel": 180 }, "timeSec": 20, "milestone": "M1"
+  },
+  {
+    "id": "arsenal", "name": "兵器工廠", "short": "工廠", "color": "#5A4A72", "maxCount": 1, "buildable": true,
+    "desc": "鋼材と電子部品から弾薬を作る。兵器の量産はM2で解放。",
+    "cost": { "funds": 400, "steel": 300, "electronics": 10 }, "timeSec": 30,
+    "produces": { "ammo": 6 }, "consumes": { "steel": 12, "electronics": 1 }, "milestone": "M1"
+  },
+  {
+    "id": "lab", "name": "研究棟", "short": "研究棟", "color": "#2F5E86", "maxCount": 1, "buildable": true,
+    "desc": "鹵獲した兵器を解析する。M3で有効になる。",
+    "cost": { "funds": 350, "steel": 150, "electronics": 20 }, "timeSec": 25, "milestone": "M3"
+  },
+  {
+    "id": "helipad", "name": "ヘリポート", "short": "ヘリ", "color": "#3A3F47", "maxCount": 1, "buildable": true,
+    "desc": "同時に出撃できる部隊の数が増える。M2で有効になる。",
+    "cost": { "funds": 300, "steel": 250 }, "timeSec": 25, "milestone": "M2"
+  },
+  {
+    "id": "intel", "name": "諜報室", "short": "諜報", "color": "#3B5560", "maxCount": 1, "buildable": true,
+    "desc": "任務の敵編成や襲撃の予告がわかる。M2で有効になる。",
+    "cost": { "funds": 300, "steel": 100, "electronics": 15 }, "timeSec": 25, "milestone": "M2"
+  },
+  {
+    "id": "medbay", "name": "医療棟", "short": "医療", "color": "#7A5C6E", "maxCount": 1, "buildable": true,
+    "desc": "負傷した傭兵の回復を早める。M3で有効になる。",
+    "cost": { "funds": 250, "steel": 120 }, "timeSec": 20, "milestone": "M3"
+  }
+]

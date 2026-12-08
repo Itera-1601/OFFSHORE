@@ -1,0 +1,9 @@
+[
+  { "id": "funds", "name": "資金", "short": "資金", "color": "#E8C547", "baseCap": 10000, "capPerWarehouseLv": 5000 },
+  { "id": "fuel", "name": "燃料", "short": "燃料", "color": "#8C8C8C", "baseCap": 1500, "capPerWarehouseLv": 1500 },
+  { "id": "steel", "name": "鋼材", "short": "鋼材", "color": "#9AA3AD", "baseCap": 1500, "capPerWarehouseLv": 1500 },
+  { "id": "electronics", "name": "電子部品", "short": "電子", "color": "#4FB37A", "baseCap": 200, "capPerWarehouseLv": 150 },
+  { "id": "food", "name": "食料", "short": "食料", "color": "#C98A4B", "baseCap": 1000, "capPerWarehouseLv": 800 },
+  { "id": "ammo", "name": "弾薬", "short": "弾薬", "color": "#C9503A", "baseCap": 150, "capPerWarehouseLv": 100 },
+  { "id": "rare", "name": "希少素材", "short": "希少", "color": "#9B6BD6", "baseCap": 999999, "capPerWarehouseLv": 0 }
+]
