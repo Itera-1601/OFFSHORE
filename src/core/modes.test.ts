@@ -40,7 +40,7 @@ describe('指揮する戦闘', () => {
     expect(c.x).toBe(DEPLOY_TILES[0].x); // 入れ替わった
   });
 
-  it('必殺技はチャージが溜まるまで使えない', () => {
+  it('戦術行動はチャージが溜まるまで使えない', () => {
     const b = createBattle(mission(), squad);
     const u = b.units[0];
     expect(useSkill(b, u.id)).toBe(false);
@@ -48,7 +48,7 @@ describe('指揮する戦闘', () => {
     expect(u.charge).toBe(1);
   });
 
-  it('必殺技を使うと早く・損害少なく勝てる', () => {
+  it('戦術行動を使うと早く・損害少なく勝てる', () => {
     let tAuto = 0;
     let tSkill = 0;
     let hpAuto = 0;

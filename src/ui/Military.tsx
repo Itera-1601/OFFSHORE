@@ -297,7 +297,7 @@ export function SquadView({ snap }: { snap: Snapshot }) {
           {m ? `派遣する（${Math.round(dispatchDuration(m) / 60_000)}分で帰還）` : '派遣する'}
         </button>
         {(blocker ?? dBlocker) && <p className="reason">{blocker ?? dBlocker}</p>}
-        <p className="desc">指揮：配置と必殺技を自分で決める。派遣：戦闘を見ずに、時間がたつと結果が届く（必殺技は使わない）。派遣枠 {(game.dispatches ?? []).length}/{dispatchSlots(game)}</p>
+        <p className="desc">指揮：配置と戦術行動を自分で決める。派遣：戦闘を見ずに、時間がたつと結果が届く（戦術行動は使わない）。派遣枠 {(game.dispatches ?? []).length}/{dispatchSlots(game)}</p>
         {crew.length > 0 && (
           <>
             <h2>乗員（戦闘適性の高い順）</h2>
@@ -487,7 +487,7 @@ export function BattleHUD() {
         <span className="muted">敵 {enemies.length}</span>
         {b.phase === 'fight' && (
           <button type="button" className={`small${b.autoSkill ? ' on' : ''}`} aria-pressed={b.autoSkill} onClick={() => store.toggleAutoSkill()}>
-            必殺技AUTO
+            戦術行動AUTO
           </button>
         )}
         {[1, 2, 4].map((s) => (
@@ -544,7 +544,7 @@ export function BattleHUD() {
                   <span className="skill-bar">
                     <span style={{ width: `${Math.round(u.charge * 100)}%` }} />
                   </span>
-                  <small>{ready ? `${sk.name}！` : sk.name}</small>
+                  <small>{ready ? `${sk.name}（準備完了）` : sk.name}</small>
                 </span>
               )}
               {b.phase === 'deploy' && <small className="skill-desc">{selected ? 'マスをタップ' : sk ? `${sk.name}：${sk.desc}` : ''}</small>}

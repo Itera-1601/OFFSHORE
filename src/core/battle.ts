@@ -30,9 +30,9 @@ export interface BUnit {
   structure?: boolean; // 防衛設備
   stealth?: boolean;
   rare?: boolean;
-  // 必殺技
+  // 戦術行動
   charge: number; // 0..1
-  chargeTime: number; // 満タンまでの秒数（0なら必殺技なし）
+  chargeTime: number; // 満タンまでの秒数（0なら戦術行動なし）
   buffUntil: number;
   buffAtk: number;
   buffSpeed: number;
@@ -45,27 +45,27 @@ export interface SkillDef {
   charge: number;
 }
 
-/** 兵器ごとの必殺技（T5 は専用、それ以外は兵種ごと） */
+/** 兵器ごとの戦術行動（T5 は専用、それ以外は兵種ごと） */
 export function skillFor(weaponId: string): SkillDef | null {
   const type = WEAPON[weaponId].type;
   if (type.startsWith('def_')) return null;
   switch (type) {
     case 'walker':
-      return { name: '全砲門', desc: '射程内の敵すべてに大ダメージ（弾3発）', charge: 18 };
+      return { name: '全兵装斉射', desc: '射程内の敵すべてに全兵装で撃ち込む（弾3発）', charge: 18 };
     case 'railgun':
-      return { name: '貫通射撃', desc: '射程内の敵すべてを撃ち抜く（弾1発）', charge: 16 };
+      return { name: '最大出力射撃', desc: '射程内の敵すべてを一直線に撃ち抜く（弾1発）', charge: 16 };
     case 'stealth_squad':
-      return { name: '光学迷彩', desc: '8秒間狙われず、攻撃力1.5倍', charge: 15 };
+      return { name: '光学迷彩', desc: '8秒間姿を消し、その間の攻撃が強くなる', charge: 15 };
   }
   switch (TYPES[type].branch) {
     case 'infantry':
-      return { name: '突撃', desc: '7秒間、攻撃力1.6倍・移動2倍', charge: 14 };
+      return { name: '突撃前進', desc: '7秒間、前進が速くなり攻撃も強くなる', charge: 14 };
     case 'armor':
-      return { name: '一斉射', desc: '狙った敵に3倍の一撃（弾3発）', charge: 15 };
+      return { name: '集中射撃', desc: '狙った敵に連続で撃ち込む（弾3発）', charge: 15 };
     case 'air':
-      return { name: '急襲', desc: '狙った敵に3.5倍の一撃（弾2発）', charge: 14 };
+      return { name: '対地攻撃', desc: '狙った敵にロケットを撃ち込む（弾2発）', charge: 14 };
     case 'aa':
-      return { name: '弾幕', desc: '射程内の敵すべてに2倍のダメージ（弾5発）', charge: 16 };
+      return { name: '弾幕射撃', desc: '射程内の敵すべてに弾幕を張る（弾5発）', charge: 16 };
   }
   return null;
 }
@@ -106,7 +106,7 @@ export interface SquadEntry {
   hp: number; // 0..1
   loadout: Loadout;
   atkMult?: number; // 乗員による補正
-  devoted?: boolean; // 乗員が心酔：必殺技のチャージが速い
+  devoted?: boolean; // 乗員が心酔：戦術行動の準備が速い
 }
 
 let seq = 0;
@@ -256,7 +256,7 @@ const buffSpeed = (b: Battle, u: BUnit) => (u.buffUntil > b.t ? u.buffSpeed : 1)
 
 export const skillReady = (b: Battle, u: BUnit) => u.chargeTime > 0 && u.charge >= 1 && isActive(b, u) && !b.outcome;
 
-/** 必殺技を使う。使えたら true */
+/** 戦術行動を使う。使えたら true */
 export function useSkill(b: Battle, unitId: number): boolean {
   const u = b.units.find((x) => x.id === unitId);
   if (!u || !skillReady(b, u) || b.phase !== 'fight') return false;
@@ -266,28 +266,28 @@ export function useSkill(b: Battle, unitId: number): boolean {
   const inRange = enemies.filter((o) => dist(u, o) <= u.range * 1.1);
   const target = pickTarget(b, u);
   switch (sk.name) {
-    case '全砲門':
+    case '全兵装斉射':
       if (inRange.length === 0) return false;
       for (const o of inRange) strike(b, u, o, 2.5, 1, 'skill');
       break;
-    case '貫通射撃':
+    case '最大出力射撃':
       if (inRange.length === 0) return false;
       for (const o of inRange) strike(b, u, o, 1.8, 0, 'skill');
       u.ammo.apfsds = Math.max(0, (u.ammo.apfsds ?? 0) - 1);
       break;
-    case '弾幕':
+    case '弾幕射撃':
       if (inRange.length === 0) return false;
       for (const o of inRange) strike(b, u, o, 2, 1, 'skill');
       break;
-    case '一斉射':
+    case '集中射撃':
       if (!target || dist(u, target) > u.range * 1.1) return false;
       strike(b, u, target, 3, 3, 'skill');
       break;
-    case '急襲':
+    case '対地攻撃':
       if (!target || dist(u, target) > u.range * 1.1) return false;
       strike(b, u, target, 3.5, 2, 'skill');
       break;
-    case '突撃':
+    case '突撃前進':
       u.buffUntil = b.t + 7;
       u.buffAtk = 1.6;
       u.buffSpeed = 2;
