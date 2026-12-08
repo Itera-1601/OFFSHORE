@@ -10,6 +10,7 @@ import { store, useStore, type Tab } from '../store';
 import { effectText } from './effects';
 import { BattleHUD, MissionsView, ResultModal, SquadView, WeaponsView } from './Military';
 import { PeopleView } from './People';
+import { TitleScreen, TutorialOverlay } from './Intro';
 import { fmtDuration, fmtNum, fmtTime, resColor, resName, signed } from './format';
 
 const TABS: { id: Tab; label: string; note: string }[] = [
@@ -23,11 +24,14 @@ const TABS: { id: Tab; label: string; note: string }[] = [
 export function App() {
   const snap = useStore((s) => s);
   const { game, ui } = snap;
+  if (ui.screen === 'title') return <TitleScreen />;
   if (ui.mode === 'battle') {
     return (
       <>
         <BattleHUD />
         <ResultModal game={game} />
+      <TutorialOverlay />
+        <TutorialOverlay />
       </>
     );
   }
@@ -44,6 +48,7 @@ export function App() {
       {ui.tab === 'weapons' && <WeaponsView snap={snap} />}
       {ui.tab === 'people' && <PeopleView snap={snap} />}
       <ResultModal game={game} />
+      <TutorialOverlay />
       {ui.toast && (
         <div key={ui.toast.id} className={`toast${ui.toast.bad ? ' bad' : ''}`} role="status">
           {ui.toast.text}
@@ -240,6 +245,10 @@ function Overview({ game }: { game: GameState }) {
         ))}
       </dl>
       {hungry && <p className="reason">食料が尽きそう。養殖プラントを増やそう。</p>}
+      <h2>メニュー</h2>
+      <div className="dev">
+        <button type="button" className="small" onClick={() => store.toTitle()}>タイトルへ</button>
+      </div>
       <h2>テスト用</h2>
       <div className="dev">
         <button type="button" className="small" onClick={() => store.fastForward(10 * 60_000)}>+10分</button>

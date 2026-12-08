@@ -8,7 +8,8 @@ import {
 import type { Hex } from './core/hex';
 import { TYPES, WEAPON, autoLoadout, statsOf, totalShots, type AmmoKind } from './core/military';
 import { enemyBranches, type Mission } from './core/missions';
-import { clearSave, loadGame, saveGame } from './core/save';
+import { clearSave, hasSave, loadGame, saveGame } from './core/save';
+import { TUTORIAL } from './ui/tutorial';
 import type { FacilityId, GameState } from './core/types';
 
 export type Tab = 'base' | 'missions' | 'squads' | 'weapons' | 'people';
@@ -22,6 +23,8 @@ export interface UIState {
   mode: 'base' | 'battle';
   speed: number;
   result: (BattleSummary & { title: string }) | null;
+  screen: 'title' | 'game';
+  hasSave: boolean;
 }
 
 export interface Snapshot {
@@ -35,6 +38,7 @@ type Listener = () => void;
 
 const initialUI = (): UIState => ({
   selected: null, tab: 'base', toast: null, missionId: null, squad: [], mode: 'base', speed: 1, result: null,
+  screen: 'title', hasSave: false,
 });
 
 class Store {
@@ -46,7 +50,8 @@ class Store {
 
   constructor() {
     const now = Date.now();
-    this.snap = { game: tick(loadGame(now), now), ui: initialUI(), now, battle: null };
+    const existed = hasSave();
+    this.snap = { game: tick(loadGame(now), now), ui: { ...initialUI(), hasSave: existed }, now, battle: null };
   }
 
   get = () => this.snap;
@@ -56,8 +61,56 @@ class Store {
     return () => this.listeners.delete(l);
   };
 
+  private checking = false;
+
   private emit() {
+    this.checkTutorial();
     for (const l of this.listeners) l();
+  }
+
+  /** チュートリアルの条件を満たしたら次の手順へ */
+  private checkTutorial() {
+    if (this.checking) return;
+    const tut = this.snap.game.tutorial;
+    if (!tut || tut.done || this.snap.ui.screen !== 'game') return;
+    const step = TUTORIAL[tut.step];
+    if (!step?.done || !step.done(this.snap)) return;
+    this.checking = true;
+    this.setTutorial(tut.step + 1);
+    this.checking = false;
+  }
+
+  private setTutorial(step: number) {
+    const done = step >= TUTORIAL.length;
+    this.snap = { ...this.snap, game: { ...this.snap.game, tutorial: { step: Math.min(step, TUTORIAL.length - 1), done } } };
+    this.save();
+  }
+
+  tutorialNext() {
+    this.setTutorial(this.snap.game.tutorial.step + 1);
+    this.emit();
+  }
+
+  tutorialSkip() {
+    this.setTutorial(TUTORIAL.length);
+    this.emit();
+  }
+
+  // ---------- タイトル ----------
+  continueGame() {
+    this.setUI({ screen: 'game' });
+  }
+
+  newGame() {
+    clearSave();
+    this.snap = { ...this.snap, game: createInitialState(Date.now()), ui: { ...initialUI(), screen: 'game', hasSave: true }, battle: null };
+    this.save();
+    this.emit();
+  }
+
+  toTitle() {
+    this.save();
+    this.setUI({ screen: 'title', hasSave: true, selected: null, tab: 'base' });
   }
 
   private setUI(patch: Partial<UIState>) {
@@ -132,10 +185,7 @@ class Store {
     this.save();
   }
   reset() {
-    clearSave();
-    this.snap = { ...this.snap, game: createInitialState(Date.now()), ui: initialUI(), battle: null };
-    this.save();
-    this.emit();
+    this.newGame();
   }
 
   // ---------- 任務と編成 ----------

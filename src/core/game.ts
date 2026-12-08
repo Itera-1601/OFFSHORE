@@ -37,8 +37,28 @@ export function createInitialState(now: number): GameState {
     noticeSeq: 0,
     ...m2Defaults(now),
     ...m3Defaults(now, 6),
+    tutorial: { step: 0, done: false },
   };
+  s.missions = [tutorialMission(now)];
+  s.missionSeq = 1;
   return s;
+}
+
+/** 最初の訓練任務（必ず勝てる相手） */
+export function tutorialMission(now: number): Mission {
+  return {
+    id: 1,
+    kind: 'assault',
+    title: '制圧：無人の灯台（訓練）',
+    client: '海上監視機構',
+    stars: 1,
+    enemies: ['rifle_t1', 'rifle_t1'],
+    wave2: [],
+    rewards: { funds: 400, steel: 150 },
+    timeLimit: 150,
+    expiresAt: now + 24 * HOUR,
+    seed: 7,
+  };
 }
 
 /** M3で増えた項目の初期値（M2以前のセーブ移行にも使う） */

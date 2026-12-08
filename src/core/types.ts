@@ -92,6 +92,7 @@ export interface GameState {
   blueprints: string[];
   analysis: Record<string, number>; // 兵器ごとの解析進捗（鹵獲1回＝1）
   analysisTarget: string | null;
+  tutorial: { step: number; done: boolean };
 }
 
 export const emptyResources = (): Resources => ({

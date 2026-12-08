@@ -18,13 +18,25 @@ export function loadGame(now: number): GameState {
           const count = typeof s.mercs === 'number' ? s.mercs : 6;
           Object.assign(s, m3Defaults(now, count), { version: 3 });
         }
-        if (s.version === 3) return s as GameState;
+        if (s.version === 3) {
+          // チュートリアル導入前のセーブは「済み」として扱う
+          if (!s.tutorial) s.tutorial = { step: 0, done: true };
+          return s as GameState;
+        }
       }
     }
   } catch {
     // 壊れたセーブは無視して新規開始
   }
   return createInitialState(now);
+}
+
+export function hasSave(): boolean {
+  try {
+    return !!localStorage.getItem(KEY);
+  } catch {
+    return false;
+  }
 }
 
 export function saveGame(s: GameState) {
