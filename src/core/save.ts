@@ -1,4 +1,4 @@
-import { createInitialState } from './game';
+import { createInitialState, m2Defaults } from './game';
 import type { GameState } from './types';
 
 const KEY = 'offshore-save-v1';
@@ -7,8 +7,14 @@ export function loadGame(now: number): GameState {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
-      const s = JSON.parse(raw) as GameState;
-      if (s.version === 1 && Array.isArray(s.platforms)) return s;
+      const s = JSON.parse(raw);
+      if (s && Array.isArray(s.platforms)) {
+        if (s.version === 1) {
+          // M1 → M2：兵器・任務まわりを追加
+          Object.assign(s, m2Defaults(now), { version: 2 });
+        }
+        if (s.version === 2) return s as GameState;
+      }
     }
   } catch {
     // 壊れたセーブは無視して新規開始

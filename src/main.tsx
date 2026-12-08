@@ -3,6 +3,7 @@ import * as Phaser from 'phaser';
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import { BaseScene } from './game/BaseScene';
+import { BattleScene } from './game/BattleScene';
 import { startLoop } from './store';
 import { App } from './ui/App';
 
@@ -42,7 +43,7 @@ async function boot() {
     pixelArt: true,
     backgroundColor: '#0E3A52',
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
-    scene: [BaseScene],
+    scene: [BaseScene, BattleScene],
   });
 
   const rotate = document.createElement('div');

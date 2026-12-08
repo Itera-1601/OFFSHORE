@@ -1,6 +1,13 @@
 import { useSyncExternalStore } from 'react';
-import { createInitialState, fastForward, startBuild, startExpand, startUpgrade, tick, type Result } from './core/game';
+import { createBattle, report, retreat, runToEnd, type Battle } from './core/battle';
+import {
+  MIN_SORTIE_HP, applyBattle, createInitialState, fastForward, levelOf, resolveRecon, sortieBlocker,
+  squadLimit, startBuild, startExpand, startProduction, startUpgrade, tick,
+  type BattleSummary, type Result, type SquadPick,
+} from './core/game';
 import type { Hex } from './core/hex';
+import { TYPES, WEAPON, autoLoadout, statsOf, totalShots, type AmmoKind } from './core/military';
+import { enemyBranches, type Mission } from './core/missions';
 import { clearSave, loadGame, saveGame } from './core/save';
 import type { FacilityId, GameState } from './core/types';
 
@@ -10,28 +17,35 @@ export interface UIState {
   selected: Hex | null;
   tab: Tab;
   toast: { id: number; text: string; bad?: boolean } | null;
+  missionId: number | null;
+  squad: SquadPick[];
+  mode: 'base' | 'battle';
+  speed: number;
+  result: (BattleSummary & { title: string }) | null;
 }
 
-interface Snapshot {
+export interface Snapshot {
   game: GameState;
   ui: UIState;
   now: number;
+  battle: Battle | null;
 }
 
 type Listener = () => void;
+
+const initialUI = (): UIState => ({
+  selected: null, tab: 'base', toast: null, missionId: null, squad: [], mode: 'base', speed: 1, result: null,
+});
 
 class Store {
   private snap: Snapshot;
   private listeners = new Set<Listener>();
   private toastSeq = 0;
+  private sortieSquad: SquadPick[] = [];
 
   constructor() {
     const now = Date.now();
-    this.snap = {
-      game: tick(loadGame(now), now),
-      ui: { selected: null, tab: 'base', toast: null },
-      now,
-    };
+    this.snap = { game: tick(loadGame(now), now), ui: initialUI(), now, battle: null };
   }
 
   get = () => this.snap;
@@ -45,10 +59,15 @@ class Store {
     for (const l of this.listeners) l();
   }
 
+  private setUI(patch: Partial<UIState>) {
+    this.snap = { ...this.snap, ui: { ...this.snap.ui, ...patch } };
+    this.emit();
+  }
+
   private setGame(game: GameState) {
     const seenBefore = this.snap.game.noticeSeq;
     this.snap = { ...this.snap, game, now: Date.now() };
-    if (game.noticeSeq > seenBefore) {
+    if (game.noticeSeq > seenBefore && this.snap.ui.mode === 'base') {
       const latest = game.notices[game.notices.length - 1];
       this.toast(latest.text);
     }
@@ -56,8 +75,7 @@ class Store {
   }
 
   update() {
-    const now = Date.now();
-    this.setGame(tick(this.snap.game, now));
+    this.setGame(tick(this.snap.game, Date.now()));
   }
 
   save() {
@@ -65,25 +83,20 @@ class Store {
   }
 
   select(h: Hex | null) {
-    this.snap = { ...this.snap, ui: { ...this.snap.ui, selected: h, tab: 'base' } };
-    this.emit();
+    this.setUI({ selected: h, tab: 'base' });
   }
 
   setTab(tab: Tab) {
-    this.snap = { ...this.snap, ui: { ...this.snap.ui, tab, selected: tab === 'base' ? this.snap.ui.selected : null } };
-    this.emit();
+    if (tab === 'squads' && this.snap.ui.squad.length === 0) this.prefillSquad();
+    this.setUI({ tab, selected: tab === 'base' ? this.snap.ui.selected : null });
   }
 
   toast(text: string, bad = false) {
     this.toastSeq += 1;
     const id = this.toastSeq;
-    this.snap = { ...this.snap, ui: { ...this.snap.ui, toast: { id, text, bad } } };
-    this.emit();
+    this.setUI({ toast: { id, text, bad } });
     setTimeout(() => {
-      if (this.snap.ui.toast?.id === id) {
-        this.snap = { ...this.snap, ui: { ...this.snap.ui, toast: null } };
-        this.emit();
-      }
+      if (this.snap.ui.toast?.id === id) this.setUI({ toast: null });
     }, 2600);
   }
 
@@ -96,14 +109,22 @@ class Store {
     }
   }
 
+  private fresh() {
+    return tick(this.snap.game, Date.now());
+  }
+
+  // ---------- 基地 ----------
   upgrade(h: Hex) {
-    this.apply(startUpgrade(tick(this.snap.game, Date.now()), h, Date.now()));
+    this.apply(startUpgrade(this.fresh(), h, Date.now()));
   }
   build(h: Hex, type: FacilityId) {
-    this.apply(startBuild(tick(this.snap.game, Date.now()), h, type, Date.now()));
+    this.apply(startBuild(this.fresh(), h, type, Date.now()));
   }
   expand(h: Hex) {
-    this.apply(startExpand(tick(this.snap.game, Date.now()), h, Date.now()));
+    this.apply(startExpand(this.fresh(), h, Date.now()));
+  }
+  produce(weaponId: string) {
+    this.apply(startProduction(this.fresh(), weaponId, Date.now()));
   }
   fastForward(ms: number) {
     this.setGame(fastForward(this.snap.game, ms, Date.now()));
@@ -111,9 +132,153 @@ class Store {
   }
   reset() {
     clearSave();
-    this.snap = { ...this.snap, game: createInitialState(Date.now()), ui: { selected: null, tab: 'base', toast: null } };
+    this.snap = { ...this.snap, game: createInitialState(Date.now()), ui: initialUI(), battle: null };
     this.save();
     this.emit();
+  }
+
+  // ---------- 任務と編成 ----------
+  mission(): Mission | undefined {
+    return this.snap.game.missions.find((m) => m.id === this.snap.ui.missionId);
+  }
+
+  /** 敵の兵種がわかる範囲で弾種を配分する */
+  private autoFor(uid: number) {
+    const u = this.snap.game.units.find((x) => x.uid === uid)!;
+    const m = this.mission();
+    return autoLoadout(u.weaponId, m ? enemyBranches(m) : null);
+  }
+
+  selectMission(id: number | null) {
+    this.setUI({ missionId: id });
+  }
+
+  goSquad(id: number) {
+    this.setUI({ missionId: id });
+    this.prefillSquad();
+    this.setUI({ tab: 'squads', selected: null });
+  }
+
+  private prefillSquad() {
+    const g = this.snap.game;
+    const usable = (uid: number) => {
+      const u = g.units.find((x) => x.uid === uid);
+      return u && u.hp >= MIN_SORTIE_HP;
+    };
+    let uids = g.lastSquad.filter(usable);
+    if (uids.length === 0) {
+      uids = [...g.units]
+        .filter((u) => u.hp >= MIN_SORTIE_HP)
+        .sort((a, b) => statsOf(b.weaponId).hp - statsOf(a.weaponId).hp)
+        .slice(0, squadLimit(g))
+        .map((u) => u.uid);
+    }
+    uids = uids.slice(0, squadLimit(g));
+    this.setUI({ squad: uids.map((uid) => ({ uid, loadout: g.lastLoadouts[uid] ?? this.autoFor(uid) })) });
+  }
+
+  toggleUnit(uid: number) {
+    const sq = this.snap.ui.squad;
+    if (sq.some((p) => p.uid === uid)) {
+      this.setUI({ squad: sq.filter((p) => p.uid !== uid) });
+    } else if (sq.length >= squadLimit(this.snap.game)) {
+      this.toast(`出撃は${squadLimit(this.snap.game)}両まで（ヘリポートで増える）`, true);
+    } else {
+      const loadout = this.snap.game.lastLoadouts[uid] ?? this.autoFor(uid);
+      this.setUI({ squad: [...sq, { uid, loadout }] });
+    }
+  }
+
+  changeAmmo(uid: number, kind: AmmoKind, dir: 1 | -1) {
+    const u = this.snap.game.units.find((x) => x.uid === uid)!;
+    const t = TYPES[WEAPON[u.weaponId].type];
+    const squad = this.snap.ui.squad.map((p) => {
+      if (p.uid !== uid) return p;
+      const l = { ...p.loadout };
+      const cur = l[kind] ?? 0;
+      const room = t.load - totalShots(l);
+      const delta = dir > 0 ? Math.min(t.step, room) : -Math.min(t.step, cur);
+      l[kind] = cur + delta;
+      return { ...p, loadout: l };
+    });
+    this.setUI({ squad });
+  }
+
+  autoAll() {
+    this.setUI({ squad: this.snap.ui.squad.map((p) => ({ ...p, loadout: this.autoFor(p.uid) })) });
+  }
+
+  sameAsLast() {
+    const g = this.snap.game;
+    if (g.lastSquad.length === 0) {
+      this.toast('前回の出撃がない', true);
+      return;
+    }
+    this.setUI({ squad: [] });
+    this.prefillSquad();
+  }
+
+  sortie() {
+    const g = this.fresh();
+    const m = this.mission();
+    const why = sortieBlocker(g, m, this.snap.ui.squad);
+    if (why || !m) {
+      this.toast(why ?? '任務を選んでいない', true);
+      return;
+    }
+    this.sortieSquad = this.snap.ui.squad;
+    const entries = this.sortieSquad.map((p) => {
+      const u = g.units.find((x) => x.uid === p.uid)!;
+      return { uid: u.uid, weaponId: u.weaponId, hp: u.hp, loadout: p.loadout };
+    });
+    this.snap = { ...this.snap, game: g, battle: createBattle(m, entries) };
+    this.setUI({ mode: 'battle', speed: 1, result: null, toast: null });
+  }
+
+  recon(id: number) {
+    const m = this.snap.game.missions.find((x) => x.id === id)!;
+    const { state, summary } = resolveRecon(this.fresh(), id, Date.now());
+    this.setGame(state);
+    this.save();
+    this.setUI({ result: { ...summary, title: m.title }, missionId: null });
+  }
+
+  // ---------- 戦闘 ----------
+  setSpeed(speed: number) {
+    this.setUI({ speed });
+  }
+
+  skip() {
+    const b = this.snap.battle;
+    if (b && !b.outcome) {
+      runToEnd(b);
+      this.finishBattle();
+    }
+  }
+
+  retreat() {
+    const b = this.snap.battle;
+    if (b && !b.outcome) {
+      retreat(b);
+      this.finishBattle();
+    }
+  }
+
+  /** 戦闘が終わったら結果を反映する（BattleScene から呼ばれる） */
+  finishBattle() {
+    const b = this.snap.battle;
+    if (!b || !b.outcome || this.snap.ui.result) return;
+    const r = report(b);
+    const { state, summary } = applyBattle(this.snap.game, b.mission.id, r, this.sortieSquad, Date.now());
+    this.setGame(state);
+    this.save();
+    this.setUI({ result: { ...summary, title: b.mission.title } });
+  }
+
+  closeResult() {
+    const wasBattle = this.snap.ui.mode === 'battle';
+    this.snap = { ...this.snap, battle: null };
+    this.setUI({ result: null, mode: 'base', tab: 'missions', missionId: null, squad: wasBattle ? [] : this.snap.ui.squad });
   }
 }
 
@@ -122,6 +287,8 @@ export const store = new Store();
 export function useStore<T>(sel: (s: Snapshot) => T): T {
   return useSyncExternalStore(store.subscribe, () => sel(store.get()));
 }
+
+export const intelLevel = (g: GameState) => levelOf(g, 'intel');
 
 export function startLoop() {
   setInterval(() => store.update(), 250);

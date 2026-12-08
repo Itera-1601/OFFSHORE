@@ -8,33 +8,47 @@ import type { Hex } from '../core/hex';
 import { FACILITY, RESOURCES, type GameState, type Job, type Resources } from '../core/types';
 import { store, useStore, type Tab } from '../store';
 import { effectText } from './effects';
+import { BattleHUD, MissionsView, ResultModal, SquadView, WeaponsView } from './Military';
 import { fmtDuration, fmtNum, fmtTime, resColor, resName, signed } from './format';
 
 const TABS: { id: Tab; label: string; note: string }[] = [
   { id: 'base', label: '基地', note: '' },
-  { id: 'missions', label: '任務', note: '任務ボードとオートバトルは M2 で実装します。' },
-  { id: 'squads', label: '部隊', note: '編成と弾薬の積み込みは M2 で実装します。' },
-  { id: 'weapons', label: '兵器', note: '兵器の一覧、鹵獲と解析は M2〜M3 で実装します。' },
-  { id: 'people', label: '人材', note: '傭兵の一覧、配属、信頼度は M3 で実装します。' },
+  { id: 'missions', label: '任務', note: '' },
+  { id: 'squads', label: '部隊', note: '' },
+  { id: 'weapons', label: '兵器', note: '' },
+  { id: 'people', label: '人材', note: '傭兵の一覧、配属、信頼度、捕虜の勧誘は M3 で実装します。' },
 ];
 
 export function App() {
   const snap = useStore((s) => s);
   const { game, ui } = snap;
   const tab = TABS.find((t) => t.id === ui.tab)!;
+  if (ui.mode === 'battle') {
+    return (
+      <>
+        <BattleHUD />
+        <ResultModal game={game} />
+      </>
+    );
+  }
   return (
     <>
       <TopBar game={game} />
-      {ui.tab === 'base' ? (
+      {ui.tab === 'base' && (
         <aside className="panel">
           <Panel game={game} sel={ui.selected} now={snap.now} />
         </aside>
-      ) : (
+      )}
+      {ui.tab === 'missions' && <MissionsView snap={snap} />}
+      {ui.tab === 'squads' && <SquadView snap={snap} />}
+      {ui.tab === 'weapons' && <WeaponsView snap={snap} />}
+      {ui.tab === 'people' && (
         <div className="placeholder">
           <h2>{tab.label}</h2>
           <p>{tab.note}</p>
         </div>
       )}
+      <ResultModal game={game} />
       {ui.toast && (
         <div key={ui.toast.id} className={`toast${ui.toast.bad ? ' bad' : ''}`} role="status">
           {ui.toast.text}

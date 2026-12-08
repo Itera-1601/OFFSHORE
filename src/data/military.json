@@ -1,0 +1,51 @@
+{
+  "generations": {
+    "T1": { "strength": 1.0, "ammoCost": 1.0, "label": "冷戦初期" },
+    "T2": { "strength": 1.4, "ammoCost": 1.5, "label": "冷戦後期" },
+    "T3": { "strength": 1.9, "ammoCost": 2.2, "label": "90〜2000年代" },
+    "T4": { "strength": 2.5, "ammoCost": 3.2, "label": "現代" }
+  },
+  "branches": {
+    "infantry": "歩兵",
+    "armor": "装甲",
+    "air": "航空",
+    "aa": "防空"
+  },
+  "counter": {
+    "infantry": { "infantry": 1.0, "armor": 0.6, "air": 0.3, "aa": 1.4 },
+    "armor": { "infantry": 1.4, "armor": 1.0, "air": 0.2, "aa": 1.2 },
+    "air": { "infantry": 1.2, "armor": 1.5, "air": 0.8, "aa": 0.6 },
+    "aa": { "infantry": 0.8, "armor": 0.5, "air": 2.0, "aa": 1.0 }
+  },
+  "ammoKinds": {
+    "normal": { "name": "通常弾", "class": "small", "vs": { "infantry": 1.0, "armor": 1.0, "air": 1.0, "aa": 1.0 } },
+    "apfsds": { "name": "徹甲弾", "class": "shell", "vs": { "infantry": 0.5, "armor": 1.6, "air": 0.2, "aa": 1.2 } },
+    "he": { "name": "榴弾", "class": "shell", "vs": { "infantry": 1.6, "armor": 0.6, "air": 0.2, "aa": 1.4 } },
+    "at": { "name": "対戦車", "class": "rocket", "vs": { "infantry": 0.6, "armor": 2.2, "air": 0.3, "aa": 1.2 } },
+    "aa": { "name": "対空", "class": "rocket", "vs": { "infantry": 0.3, "armor": 0.3, "air": 2.2, "aa": 0.5 } }
+  },
+  "emptyAmmoMultiplier": 0.25,
+  "types": {
+    "rifle_squad": { "name": "小銃班", "branch": "infantry", "kinds": ["normal"], "hp": 60, "atk": 6, "range": 70, "speed": 14, "interval": 1.0, "load": 60, "step": 10, "costPerShot": 0.05, "fuel": 0, "w": 3, "h": 3 },
+    "at_squad": { "name": "対戦車班", "branch": "infantry", "kinds": ["at"], "hp": 55, "atk": 26, "range": 80, "speed": 12, "interval": 3.0, "load": 6, "step": 1, "costPerShot": 1.0, "fuel": 0, "w": 3, "h": 3 },
+    "mbt": { "name": "主力戦車", "branch": "armor", "kinds": ["apfsds", "he"], "hp": 220, "atk": 30, "range": 110, "speed": 18, "interval": 2.5, "load": 20, "step": 2, "costPerShot": 0.6, "fuel": 20, "w": 16, "h": 9 },
+    "ifv": { "name": "歩兵戦闘車", "branch": "armor", "kinds": ["normal"], "hp": 140, "atk": 10, "range": 90, "speed": 24, "interval": 1.0, "load": 50, "step": 10, "costPerShot": 0.15, "fuel": 14, "w": 14, "h": 8 },
+    "spg": { "name": "自走砲", "branch": "armor", "kinds": ["he", "apfsds"], "hp": 110, "atk": 34, "range": 200, "speed": 10, "interval": 4.0, "load": 12, "step": 2, "costPerShot": 1.0, "fuel": 18, "w": 16, "h": 9 },
+    "aa_gun": { "name": "対空機関砲", "branch": "aa", "kinds": ["normal"], "hp": 90, "atk": 9, "range": 120, "speed": 8, "interval": 0.5, "load": 120, "step": 20, "costPerShot": 0.08, "fuel": 5, "w": 11, "h": 7 },
+    "sam_squad": { "name": "携帯対空班", "branch": "aa", "kinds": ["aa"], "hp": 50, "atk": 40, "range": 160, "speed": 12, "interval": 4.0, "load": 3, "step": 1, "costPerShot": 2.0, "fuel": 0, "w": 3, "h": 3 },
+    "util_heli": { "name": "汎用ヘリ", "branch": "air", "kinds": ["normal"], "hp": 120, "atk": 8, "range": 100, "speed": 40, "interval": 0.8, "load": 80, "step": 20, "costPerShot": 0.08, "fuel": 30, "w": 16, "h": 7 },
+    "attack_heli": { "name": "攻撃ヘリ", "branch": "air", "kinds": ["at", "normal"], "hp": 160, "atk": 28, "range": 140, "speed": 36, "interval": 2.0, "load": 8, "step": 1, "costPerShot": 1.2, "fuel": 30, "w": 17, "h": 7 }
+  },
+  "weapons": [
+    { "id": "rifle_t1", "name": "AK系 小銃班", "short": "小銃班", "type": "rifle_squad", "gen": "T1", "model": "AK-47を持つ歩兵班", "producible": true, "cost": { "funds": 120, "steel": 20 }, "timeSec": 20 },
+    { "id": "rpg_t1", "name": "RPG系 対戦車班", "short": "RPG班", "type": "at_squad", "gen": "T1", "model": "RPG-7を持つ歩兵班", "producible": true, "cost": { "funds": 180, "steel": 40 }, "timeSec": 30 },
+    { "id": "mt55", "name": "MT-55 主力戦車", "short": "MT-55", "type": "mbt", "gen": "T1", "model": "T-55", "producible": true, "cost": { "funds": 500, "steel": 300 }, "timeSec": 60 },
+    { "id": "za23", "name": "ZA-23 対空機関砲", "short": "ZA-23", "type": "aa_gun", "gen": "T1", "model": "ZU-23-2", "producible": true, "cost": { "funds": 260, "steel": 140 }, "timeSec": 40 },
+    { "id": "uh1x", "name": "UH-1X 汎用ヘリ", "short": "UH-1X", "type": "util_heli", "gen": "T1", "model": "UH-1", "producible": true, "cost": { "funds": 600, "steel": 200, "electronics": 15 }, "timeSec": 80 },
+    { "id": "mt72", "name": "MT-72 主力戦車", "short": "MT-72", "type": "mbt", "gen": "T2", "model": "T-72", "producible": false },
+    { "id": "if1", "name": "IF-1 歩兵戦闘車", "short": "IF-1", "type": "ifv", "gen": "T2", "model": "BMP-1", "producible": false },
+    { "id": "sg2", "name": "SG-2 自走砲", "short": "SG-2", "type": "spg", "gen": "T2", "model": "2S1", "producible": false },
+    { "id": "sa7x", "name": "SA-7X 携帯対空班", "short": "SA-7X", "type": "sam_squad", "gen": "T2", "model": "9K32 ストレラ2", "producible": false },
+    { "id": "ah1x", "name": "AH-1X 攻撃ヘリ", "short": "AH-1X", "type": "attack_heli", "gen": "T2", "model": "AH-1 コブラ", "producible": false }
+  ]
+}

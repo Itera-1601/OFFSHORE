@@ -1,5 +1,7 @@
 import resourcesData from '../data/resources.json';
 import facilitiesData from '../data/facilities.json';
+import type { Loadout } from './military';
+import type { Mission } from './missions';
 
 export type ResourceId = 'funds' | 'fuel' | 'steel' | 'electronics' | 'food' | 'ammo' | 'rare';
 export type Resources = Record<ResourceId, number>;
@@ -55,14 +57,35 @@ export interface Notice {
   text: string;
 }
 
+export interface OwnedUnit {
+  uid: number;
+  weaponId: string;
+  hp: number; // 0..1
+}
+
+export interface Production {
+  weaponId: string;
+  startAt: number;
+  endAt: number;
+}
+
 export interface GameState {
-  version: 1;
+  version: 2;
   resources: Resources;
   platforms: Platform[];
   mercs: number;
   lastTick: number;
   notices: Notice[];
   noticeSeq: number;
+  // M2
+  units: OwnedUnit[];
+  unitSeq: number;
+  missions: Mission[];
+  missionSeq: number;
+  nextMissionAt: number;
+  production: Production | null;
+  lastLoadouts: Record<number, Loadout>;
+  lastSquad: number[];
 }
 
 export const emptyResources = (): Resources => ({

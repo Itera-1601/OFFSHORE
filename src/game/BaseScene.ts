@@ -84,6 +84,10 @@ export class BaseScene extends Phaser.Scene {
 
   update() {
     const { game, ui, now } = store.get();
+    if (ui.mode === 'battle') {
+      this.scene.switch('battle');
+      return;
+    }
     const bucket = Math.floor(now / 250);
     const hasJobs = game.platforms.some((p) => p.job);
     if (game === this.lastGame && ui.selected === this.lastSel && (!hasJobs || bucket === this.lastNowBucket)) return;
