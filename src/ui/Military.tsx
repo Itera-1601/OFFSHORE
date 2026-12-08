@@ -412,7 +412,7 @@ export function BattleHUD() {
         <b className="btitle">{m.title}</b>
         <span className="stars">{stars(m.stars)}</span>
         <span className="spacer" />
-        <span className="timer">{m.kind === 'escort' ? `耐える ${Math.ceil(remain)}秒` : `残り ${Math.ceil(remain)}秒`}</span>
+        <span className="timer">{m.kind === 'escort' || m.kind === 'defense' ? `耐える ${Math.ceil(remain)}秒` : `残り ${Math.ceil(remain)}秒`}</span>
         <span className="muted">敵 {enemies.length}</span>
         {[1, 2, 4].map((s) => (
           <button key={s} type="button" className={`small speed${snap.ui.speed === s ? ' on' : ''}`} onClick={() => store.setSpeed(s)}>
@@ -420,13 +420,15 @@ export function BattleHUD() {
           </button>
         ))}
         <button type="button" className="small" disabled={!!b.outcome} onClick={() => store.skip()}>スキップ</button>
-        <button type="button" className="small danger" disabled={!!b.outcome} onClick={() => store.retreat()}>撤退</button>
+        {!b.defense && (
+          <button type="button" className="small danger" disabled={!!b.outcome} onClick={() => store.retreat()}>撤退</button>
+        )}
       </header>
       <div className="battle-cards">
-        {allies.map((u) => (
+        {allies.filter((u) => !u.structure).map((u) => (
           <div key={u.id} className={`bcard${u.hp <= 0 ? ' dead' : ''}`}>
             <div className="row">
-              <b>{unitLabel(u)}</b>
+              <b>{unitLabel(u, !!b.defense)}</b>
               <small>{u.hp <= 0 ? '撃破' : `${Math.round((u.hp / u.hpMax) * 100)}%`}</small>
             </div>
             <HpBar hp={u.hp / u.hpMax} />
@@ -439,6 +441,24 @@ export function BattleHUD() {
             {u.convoy && <small>守る対象</small>}
           </div>
         ))}
+        {allies.some((u) => u.structure) && (
+          <div className="bcard">
+            <div className="row">
+              <b>防衛設備</b>
+              <small>
+                {allies.filter((u) => u.structure && u.hp > 0).length}/{allies.filter((u) => u.structure).length}
+              </small>
+            </div>
+            {allies
+              .filter((u) => u.structure && u.weaponId !== 'def_radar')
+              .slice(0, 4)
+              .map((u) => (
+                <small key={u.id} className={u.hp <= 0 ? 'low' : ''}>
+                  {unitLabel(u)} {u.hp <= 0 ? '破壊' : ammoText(u).map((a) => a.text.replace(/^.*? /, '')).join(' ')}
+                </small>
+              ))}
+          </div>
+        )}
       </div>
     </>
   );
@@ -448,12 +468,21 @@ export function BattleHUD() {
 export function ResultModal({ game }: { game: GameState }) {
   const r = useStore((s) => s.ui.result);
   if (!r) return null;
-  const title = r.outcome === 'win' ? '任務成功' : r.outcome === 'lose' ? '任務失敗' : '撤退';
+  const def = r.title.startsWith('拠点防衛');
+  const title = r.outcome === 'win' ? (def ? '防衛成功' : '任務成功') : r.outcome === 'lose' ? (def ? '防衛失敗' : '任務失敗') : '撤退';
   return (
     <div className="modal-back">
       <div className={`modal ${r.outcome}`} role="dialog" aria-modal="true" aria-labelledby="result-title">
         <h2 id="result-title">{title}</h2>
         <p className="kv">{r.title}</p>
+        {r.looted && Object.keys(r.looted).length > 0 && (
+          <p className="reason">
+            略奪された：
+            {Object.entries(r.looted)
+              .map(([k, v]) => `${resName(k as keyof Resources)} ${fmtNum(v as number)}`)
+              .join('、')}
+          </p>
+        )}
         <p className="desc">{r.reason}</p>
         {Object.keys(r.rewards).length > 0 && (
           <>

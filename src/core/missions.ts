@@ -2,7 +2,7 @@ import { WEAPON, statsOf, powerOf, type Branch } from './military';
 import { rng } from './rng';
 import type { Resources } from './types';
 
-export type MissionKind = 'assault' | 'escort' | 'salvage' | 'recon' | 'capture';
+export type MissionKind = 'assault' | 'escort' | 'salvage' | 'recon' | 'capture' | 'defense';
 
 export interface Mission {
   id: number;
@@ -24,6 +24,7 @@ export const MISSION_KIND_NAME: Record<MissionKind, string> = {
   salvage: '回収',
   recon: '偵察',
   capture: '確保',
+  defense: '防衛',
 };
 
 export const MISSION_KIND_DESC: Record<MissionKind, string> = {
@@ -32,6 +33,7 @@ export const MISSION_KIND_DESC: Record<MissionKind, string> = {
   salvage: '敵を全滅させて残骸を回収する。鋼材と電子部品が多い。',
   recon: '戦闘なし。諜報室のレベルと諜報班で成功率が上がる。',
   capture: '敵の歩兵を倒して連れ帰る。倒した歩兵は全員捕虜になる（兵舎に空きがあれば）。',
+  defense: '基地を襲う敵を迎え撃つ。司令部を守り切れば勝ち。負けると資源を奪われる。',
 };
 
 const PLACES = ['沿岸レーダー基地', '廃油田プラットフォーム', '密輸港', '前線補給所', '通信中継所', '砂州の砲台', '岩礁の監視所'];
@@ -39,11 +41,11 @@ const CARGO = ['タンカー', '医療船', '輸送船団', '漁業調査船'];
 const WRECKS = ['撃墜された輸送機', '座礁した貨物船', '放棄された補給線', '沈みかけた揚陸艇'];
 const CLIENTS = ['南洋連邦', '東湾共和国', '群島解放戦線', '海運会社カーゴライン', '海上監視機構'];
 
-const T1_POOL = ['rifle_t1', 'rifle_t1', 'rifle_t1', 'rpg_t1', 'mt55', 'mt55', 'za23', 'uh1x'];
-const T2_POOL = ['mt72', 'if1', 'sg2', 'sa7x', 'ah1x'];
+export const T1_POOL = ['rifle_t1', 'rifle_t1', 'rifle_t1', 'rpg_t1', 'mt55', 'mt55', 'za23', 'uh1x'];
+export const T2_POOL = ['mt72', 'if1', 'sg2', 'sa7x', 'ah1x'];
 const INF_T1 = ['rifle_t1', 'rifle_t1', 'rpg_t1'];
 const INF_T2 = ['sa7x'];
-const T2_SHARE = [0, 0, 0, 0.25, 0.5, 0.75];
+export const T2_SHARE = [0, 0, 0, 0.25, 0.5, 0.75];
 
 export const BOARD_SIZE = 4;
 export const MISSION_LIFETIME = 3 * 3_600_000;

@@ -27,6 +27,7 @@ export interface BUnit {
   ammo: Loadout;
   spawnAt: number;
   convoy?: boolean;
+  structure?: boolean; // 防衛設備
 }
 
 export interface ShotFx {
@@ -47,6 +48,7 @@ export interface Battle {
   outcome: Outcome;
   reason: string;
   rand: Rng;
+  defense?: boolean;
 }
 
 export interface SquadEntry {
@@ -178,11 +180,13 @@ function judge(b: Battle) {
   const allies = b.units.filter((u) => u.side === 'ally' && !u.convoy && u.hp > 0);
   const enemiesLeft = b.units.filter((u) => u.side === 'enemy' && u.hp > 0);
   const convoy = b.units.find((u) => u.convoy);
-  if (convoy && convoy.hp <= 0) return end(b, 'lose', '輸送船が沈んだ');
-  if (allies.length === 0) return end(b, 'lose', '部隊が全滅した');
-  if (enemiesLeft.length === 0) return end(b, 'win', '敵を全滅させた');
+  const defense = b.mission.kind === 'defense';
+  if (convoy && convoy.hp <= 0) return end(b, 'lose', defense ? '司令部が陥落した' : '輸送船が沈んだ');
+  if (allies.length === 0 && !defense) return end(b, 'lose', '部隊が全滅した');
+  if (enemiesLeft.length === 0) return end(b, 'win', defense ? '襲撃を退けた' : '敵を全滅させた');
   if (b.t >= b.mission.timeLimit) {
     if (b.mission.kind === 'escort') return end(b, 'win', '輸送船を守り切った');
+    if (defense) return end(b, 'win', '持ちこたえ、敵は撤退した');
     return end(b, 'lose', '時間切れ');
   }
 }
@@ -226,15 +230,16 @@ export function report(b: Battle): BattleReport {
     }
     fuel += s.fuel;
   }
-  // 撃破された兵器のうち一部は全損（回収できない）
-  const dead = allies.filter((u) => u.hp <= 0);
+  // 撃破された兵器のうち一部は全損（回収できない）。防衛設備は数えない
+  const mobile = allies.filter((u) => !u.structure);
+  const dead = mobile.filter((u) => u.hp <= 0);
   const lr = rng(b.mission.seed * 17 + 3);
   const lostSet = new Set(dead.filter(() => lr.next() < LOST_CHANCE).map((u) => u.id));
   return {
     outcome: (b.outcome ?? 'retreat') as BattleReport['outcome'],
     reason: b.reason,
     time: b.t,
-    survivors: allies.filter((u) => u.hp > 0).map((u) => ({ uid: u.uid!, hp: u.hp / u.hpMax })),
+    survivors: mobile.filter((u) => u.hp > 0).map((u) => ({ uid: u.uid!, hp: u.hp / u.hpMax })),
     wrecked: dead.filter((u) => !lostSet.has(u.id)).map((u) => ({ uid: u.uid!, weaponId: u.weaponId! })),
     lost: dead.filter((u) => lostSet.has(u.id)).map((u) => ({ uid: u.uid!, weaponId: u.weaponId! })),
     enemiesDestroyed: b.units.filter((u) => u.side === 'enemy' && u.hp <= 0).map((u) => u.weaponId!),
@@ -244,4 +249,4 @@ export function report(b: Battle): BattleReport {
   };
 }
 
-export const unitLabel = (u: BUnit) => (u.convoy ? '輸送船' : WEAPON[u.weaponId!].short);
+export const unitLabel = (u: BUnit, defense = false) => (u.convoy ? (defense ? '司令部' : '輸送船') : WEAPON[u.weaponId!].short);

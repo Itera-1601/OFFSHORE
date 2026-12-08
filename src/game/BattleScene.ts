@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
 import { DT, FIELD_H, FIELD_W, isActive, step, unitLabel, type BUnit, type Battle } from '../core/battle';
+import { hexCorners, hexToPixel } from '../core/hex';
 import { TYPES, WEAPON } from '../core/military';
 import { store } from '../store';
 
@@ -27,6 +28,7 @@ export class BattleScene extends Phaser.Scene {
   private labels = new Map<number, Phaser.GameObjects.Text>();
   private battle: Battle | null = null;
   private acc = 0;
+  private view = { cx: 0, cy: 0, sc: 1 };
 
   constructor() {
     super('battle');
@@ -59,6 +61,10 @@ export class BattleScene extends Phaser.Scene {
     const w = this.scale.width;
     const bg = this.bg;
     bg.clear();
+    if (this.battle?.defense) {
+      this.drawBase();
+      return;
+    }
     bg.fillStyle(0x0e3a52, 1).fillRect(0, 0, w, 360);
     // 砂地
     const x0 = this.x0 + 40;
@@ -77,6 +83,28 @@ export class BattleScene extends Phaser.Scene {
     }
   }
 
+  /** 防衛戦：基地の六角形を背景に描く */
+  private drawBase() {
+    const b = this.battle!;
+    const w = this.scale.width;
+    const bg = this.bg;
+    bg.fillStyle(0x0e3a52, 1).fillRect(0, 0, w, 360);
+    const maxX = Math.max(...b.units.map((u) => Math.abs(u.x))) + 20;
+    const maxY = Math.max(...b.units.map((u) => Math.abs(u.y)), 60) + 20;
+    const sc = Math.min(1.3, (w / 2 - 20) / maxX, (FIELD_H / 2 + 20) / maxY);
+    this.view = { cx: Math.round(w / 2), cy: TOP + FIELD_H / 2 + 6, sc };
+    bg.fillStyle(0x1b5672, 1);
+    for (let i = 0; i < 160; i++) bg.fillRect((i * 97) % w, 30 + ((i * 53) % 220), 6, 1);
+    for (const p of store.get().game.platforms) {
+      const c = hexToPixel(p);
+      const x = this.view.cx + c.x * sc;
+      const y = this.view.cy + c.y * sc;
+      bg.fillStyle(0x15191e, 1).fillPoints(hexCorners(x, y + 3, 0.94 * sc) as unknown as Phaser.Math.Vector2[], true);
+      bg.fillStyle(0x56606b, 1).fillPoints(hexCorners(x, y, 0.94 * sc) as unknown as Phaser.Math.Vector2[], true);
+      bg.lineStyle(1, 0x000000, 0.35).strokePoints(hexCorners(x, y, 0.78 * sc) as unknown as Phaser.Math.Vector2[], true);
+    }
+  }
+
   update(_time: number, delta: number) {
     const snap = store.get();
     if (snap.ui.mode !== 'battle' || !snap.battle) {
@@ -86,6 +114,7 @@ export class BattleScene extends Phaser.Scene {
     if (this.battle !== snap.battle) {
       this.reset();
       this.battle = snap.battle;
+      this.drawGround();
     }
     const b = this.battle;
     if (!b.outcome) {
@@ -100,6 +129,10 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private px(u: { x: number; y: number }) {
+    if (this.battle?.defense) {
+      const v = this.view;
+      return { x: Math.round(v.cx + u.x * v.sc), y: Math.round(v.cy + u.y * v.sc) };
+    }
     return { x: Math.round(this.x0 + u.x), y: Math.round(TOP + u.y) };
   }
 
@@ -137,7 +170,7 @@ export class BattleScene extends Phaser.Scene {
     let t = this.labels.get(u.id);
     if (!t) {
       t = this.add
-        .text(0, 0, unitLabel(u), { fontFamily: FONT, fontSize: '12px', color: u.side === 'ally' ? '#E8F0D8' : '#FFD9CF' })
+        .text(0, 0, unitLabel(u, !!this.battle?.defense), { fontFamily: FONT, fontSize: '12px', color: u.side === 'ally' ? '#E8F0D8' : '#FFD9CF' })
         .setOrigin(0.5, 0);
       t.setShadow(1, 1, '#000000', 0, false, true);
       this.labels.set(u.id, t);
@@ -153,6 +186,33 @@ export class BattleScene extends Phaser.Scene {
     const body = alive ? (u.side === 'ally' ? COLORS.ally : COLORS.enemy) : COLORS.wreck;
     const dark = alive ? (u.side === 'ally' ? COLORS.allyDark : COLORS.enemyDark) : COLORS.wreck;
 
+    if (u.convoy && this.battle?.defense) {
+      // 司令部
+      g.fillStyle(alive ? 0x7a4e2d : COLORS.wreck, 1).fillRect(x - 12, y - 10, 24, 16);
+      g.fillStyle(alive ? 0xe8a04a : COLORS.wreck, 1).fillRect(x - 3, y - 18, 2, 9);
+      g.fillStyle(alive ? 0xe2553f : COLORS.wreck, 1).fillRect(x - 1, y - 18, 6, 4);
+      label.setPosition(x, y + 7).setVisible(true);
+      if (alive) this.hpBar(x, y - 24, 34, u);
+      return;
+    }
+    if (u.structure) {
+      const t = TYPES[WEAPON[u.weaponId!].type];
+      const W = Math.round(t.w * 1.4);
+      g.fillStyle(0x15191e, 1).fillRect(x - W / 2, y - W / 2 + 2, W, W);
+      g.fillStyle(alive ? 0x8a8f96 : COLORS.wreck, 1).fillRect(x - W / 2, y - W / 2, W, W);
+      g.fillStyle(alive ? 0x5a5f66 : COLORS.wreck, 1).fillRect(x - W / 2 + 2, y - W / 2 + 2, W - 4, W - 4);
+      if (alive) {
+        if (u.weaponId === 'def_radar') {
+          const k = Math.floor(b.t * 6) % 4;
+          g.fillStyle(0x9fe8ff, 1).fillRect(x - 1, y - 1, 2, 2).fillRect(x - 1 + [4, 0, -4, 0][k], y - 1 + [0, 4, 0, -4][k], 2, 2);
+        } else {
+          g.fillStyle(0x2a3038, 1).fillRect(x - 1, y - W / 2 - 4, 3, 6);
+        }
+      }
+      label.setPosition(x, y + W / 2 + 1).setVisible(true).setAlpha(alive ? 1 : 0.5);
+      if (alive) this.hpBar(x, y - W / 2 - 7, W + 4, u);
+      return;
+    }
     if (u.convoy) {
       g.fillStyle(0x15191e, 1).fillRect(x - 18, y - 4, 36, 12);
       g.fillStyle(alive ? 0x9aa3ad : COLORS.wreck, 1).fillRect(x - 17, y - 7, 34, 12);

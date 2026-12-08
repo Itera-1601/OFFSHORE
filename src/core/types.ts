@@ -45,11 +45,17 @@ export type Job =
   | { kind: 'build'; facility: FacilityId; startAt: number; endAt: number }
   | { kind: 'upgrade'; targetLevel: number; startAt: number; endAt: number };
 
+export interface DefenseSlot {
+  id: string; // def_mg など
+  level: number;
+}
+
 export interface Platform {
   q: number;
   r: number;
   facility?: { type: FacilityId; level: number };
   job?: Job;
+  defenses?: DefenseSlot[]; // 砲座（最大2）
 }
 
 export interface Notice {
@@ -93,6 +99,10 @@ export interface GameState {
   analysis: Record<string, number>; // 兵器ごとの解析進捗（鹵獲1回＝1）
   analysisTarget: string | null;
   tutorial: { step: number; done: boolean };
+  // M4
+  raid: Mission | null; // 次の襲撃（kind = 'defense'、expiresAt が到達時刻）
+  nextRaidAt: number; // 0 = まだ予定なし
+  raidsSurvived: number;
 }
 
 export const emptyResources = (): Resources => ({

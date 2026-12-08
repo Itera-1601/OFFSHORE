@@ -1,4 +1,7 @@
 import type { BattleReport } from './battle';
+import {
+  DEFENSE_MAX_LEVEL, DEFENSE_SLOTS, FIRST_RAID_DELAY, RAID_INTERVAL, defenseCost, generateRaid, lootFor, warnLead,
+} from './defense';
 import { hexKey, neighbors, type Hex } from './hex';
 import { ANALYSIS_REQ, ARSENAL_LV_FOR_GEN, WEAPON, loadoutCost, statsOf, type Loadout } from './military';
 import {
@@ -22,7 +25,7 @@ export const FOOD_PER_MERC_PER_HOUR = 2;
 // ---------- 初期状態 ----------
 export function createInitialState(now: number): GameState {
   const res = emptyResources();
-  Object.assign(res, { funds: 2000, fuel: 300, steel: 1200, electronics: 60, food: 400, ammo: 40 });
+  Object.assign(res, { funds: 2000, fuel: 300, steel: 1200, electronics: 60, food: 400, ammo: 80 });
   const s: GameState = {
     version: 3,
     resources: res,
@@ -38,11 +41,14 @@ export function createInitialState(now: number): GameState {
     ...m2Defaults(now),
     ...m3Defaults(now, 6),
     tutorial: { step: 0, done: false },
+    ...m4Defaults(),
   };
   s.missions = [tutorialMission(now)];
   s.missionSeq = 1;
   return s;
 }
+
+export const m4Defaults = () => ({ raid: null as Mission | null, nextRaidAt: 0, raidsSurvived: 0 });
 
 /** 最初の訓練任務（必ず勝てる相手） */
 export function tutorialMission(now: number): Mission {
@@ -291,8 +297,89 @@ export function tick(prev: GameState, now: number): GameState {
   }
   checkAnalysis(s, now);
   refreshMissions(s, now);
+  scheduleRaid(s, now);
   s.lastTick = now;
   return s;
+}
+
+// ---------- 襲撃 ----------
+export const raidsEnabled = (s: GameState) => !!s.tutorial?.done && hqLevel(s) >= 2;
+
+function scheduleRaid(s: GameState, now: number) {
+  if (s.raid || !raidsEnabled(s)) return;
+  if (!s.nextRaidAt) s.nextRaidAt = now + FIRST_RAID_DELAY;
+  const seed = (Math.floor(s.nextRaidAt / 1000) * 7 + s.raidsSurvived * 131) >>> 0;
+  s.raid = generateRaid(seed, now, s.nextRaidAt, hqLevel(s));
+}
+
+/** 予告が出ているか（到達前、諜報室で早く分かる） */
+export const raidWarned = (s: GameState, now: number) =>
+  !!s.raid && now >= s.raid.expiresAt - warnLead(levelOf(s, 'intel'));
+
+export const raidDue = (s: GameState, now: number) => !!s.raid && now >= s.raid.expiresAt;
+
+/** 防衛戦の結果を反映する */
+export function applyDefense(prev: GameState, r: BattleReport, squad: SquadPick[], now: number, crewIds: number[]) {
+  const raid = prev.raid!;
+  const withRaid = structuredClone(prev);
+  withRaid.missions = [...withRaid.missions, raid];
+  // 基地での戦いなので燃料は使わない
+  const res = applyBattle(withRaid, raid.id, { ...r, fuel: 0 }, squad, now, crewIds);
+  const s = res.state;
+  const looted: Partial<Resources> = {};
+  if (r.outcome !== 'win') {
+    Object.assign(looted, lootFor(s));
+    pay(s, looted);
+  } else {
+    s.raidsSurvived += 1;
+  }
+  s.raid = null;
+  const span = RAID_INTERVAL[0] + rng(raid.seed + 1).next() * (RAID_INTERVAL[1] - RAID_INTERVAL[0]);
+  s.nextRaidAt = now + span;
+  // applyBattle が任務補充を遅らせるのを打ち消す（防衛戦は依頼ボードと無関係）
+  s.nextMissionAt = prev.nextMissionAt;
+  return { state: s, summary: { ...res.summary, looted } };
+}
+
+// ---------- 防衛設備（砲座） ----------
+export function defenseBlocker(s: GameState, h: Hex, slot: number, id: string): string | null {
+  const p = findPlatform(s, h);
+  if (!p || p.job?.kind === 'platform') return '甲板がない';
+  if (slot < 0 || slot >= DEFENSE_SLOTS) return '砲座がない';
+  if (p.defenses?.[slot]) return '設置済み';
+  if (id === 'def_radar' && s.platforms.some((x) => x.defenses?.some((d) => d.id === 'def_radar'))) return 'レーダーは1つまで';
+  if (!canAfford(s, defenseCost(id, 1))) return '資源が足りない';
+  return null;
+}
+
+export function buildDefense(prev: GameState, h: Hex, slot: number, id: string): Result {
+  const s = structuredClone(prev);
+  const why = defenseBlocker(s, h, slot, id);
+  if (why) return { ok: false, reason: why };
+  const p = findPlatform(s, h)!;
+  pay(s, defenseCost(id, 1));
+  const list = [...(p.defenses ?? [])];
+  list[slot] = { id, level: 1 };
+  p.defenses = list;
+  return { ok: true, state: s };
+}
+
+export function defenseUpgradeBlocker(s: GameState, h: Hex, slot: number): string | null {
+  const d = findPlatform(s, h)?.defenses?.[slot];
+  if (!d) return '設置されていない';
+  if (d.level >= DEFENSE_MAX_LEVEL) return '最大レベル';
+  if (!canAfford(s, defenseCost(d.id, d.level + 1))) return '資源が足りない';
+  return null;
+}
+
+export function upgradeDefense(prev: GameState, h: Hex, slot: number): Result {
+  const s = structuredClone(prev);
+  const why = defenseUpgradeBlocker(s, h, slot);
+  if (why) return { ok: false, reason: why };
+  const d = findPlatform(s, h)!.defenses![slot];
+  pay(s, defenseCost(d.id, d.level + 1));
+  d.level += 1;
+  return { ok: true, state: s };
 }
 
 // ---------- 解析 ----------
@@ -445,6 +532,8 @@ export function fastForward(prev: GameState, ms: number, now: number): GameState
   }
   s.nextMissionAt -= ms;
   for (const m of s.missions) m.expiresAt -= ms;
+  if (s.raid) s.raid.expiresAt -= ms;
+  if (s.nextRaidAt) s.nextRaidAt -= ms;
   return tick(s, now);
 }
 
@@ -535,6 +624,7 @@ export interface BattleSummary {
   captured: string[];
   prisoners: string[];
   injured: string[];
+  looted?: Partial<Resources>;
 }
 
 export const CAPTURE_CHANCE = 0.25;

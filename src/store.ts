@@ -1,12 +1,14 @@
 import { useSyncExternalStore } from 'react';
-import { createBattle, report, retreat, runToEnd, type Battle } from './core/battle';
+import { createBattle, report, retreat, runToEnd, type Battle, type SquadEntry } from './core/battle';
+import { createDefense, defenseSetup } from './core/defense';
 import {
-  MIN_SORTIE_HP, applyBattle, assignDept, crewAtkMult, crewFor, setAnalysisTarget, createInitialState, fastForward, levelOf, resolveRecon, sortieBlocker,
+  MIN_SORTIE_HP, applyBattle, applyDefense, assignDept, buildDefense, crewAtkMult, crewFor, raidDue, setAnalysisTarget,
+  upgradeDefense, createInitialState, fastForward, levelOf, resolveRecon, sortieBlocker,
   squadLimit, startBuild, startExpand, startProduction, startUpgrade, tick,
   type BattleSummary, type Result, type SquadPick,
 } from './core/game';
 import type { Hex } from './core/hex';
-import { TYPES, WEAPON, autoLoadout, statsOf, totalShots, type AmmoKind } from './core/military';
+import { TYPES, WEAPON, autoLoadout, loadoutCost, powerOf, statsOf, totalShots, type AmmoKind, type Loadout } from './core/military';
 import { enemyBranches, type Mission } from './core/missions';
 import { clearSave, hasSave, loadGame, saveGame } from './core/save';
 import { TUTORIAL } from './ui/tutorial';
@@ -130,6 +132,11 @@ class Store {
 
   update() {
     this.setGame(tick(this.snap.game, Date.now()));
+    const { ui, game } = this.snap;
+    if (ui.screen === 'game' && ui.mode === 'base' && !ui.result && raidDue(game, Date.now())) {
+      this.toast('襲撃！ 敵が上陸してくる', true);
+      this.startDefense();
+    }
   }
 
   save() {
@@ -306,6 +313,52 @@ class Store {
     this.save();
   }
 
+  // ---------- 防衛 ----------
+  buildDefense(h: Hex, slot: number, id: string) {
+    this.apply(buildDefense(this.fresh(), h, slot, id));
+  }
+
+  upgradeDefense(h: Hex, slot: number) {
+    this.apply(upgradeDefense(this.fresh(), h, slot));
+  }
+
+  /** 守備隊：戦える乗員の数と出撃上限まで、強い兵器から。弾は在庫に合わせて減らす */
+  garrison(): { picks: SquadPick[]; entries: SquadEntry[]; crewIds: number[] } {
+    const g = this.snap.game;
+    const raid = g.raid;
+    const crew = crewFor(g, squadLimit(g), Date.now());
+    const units = [...g.units]
+      .filter((u) => u.hp >= MIN_SORTIE_HP)
+      .sort((a, b) => powerOf(b.weaponId, b.hp) - powerOf(a.weaponId, a.hp))
+      .slice(0, crew.length);
+    let ammo = g.resources.ammo * 0.6; // 4割は防衛設備のために残す
+    const picks: SquadPick[] = [];
+    const entries: SquadEntry[] = [];
+    units.forEach((u, i) => {
+      let loadout: Loadout = g.lastLoadouts[u.uid] ?? autoLoadout(u.weaponId, raid ? enemyBranches(raid) : null);
+      const cost = loadoutCost(u.weaponId, loadout);
+      if (cost > ammo) {
+        const f = Math.max(0, ammo / cost);
+        loadout = Object.fromEntries(Object.entries(loadout).map(([k, v]) => [k, Math.floor((v ?? 0) * f)]));
+      }
+      ammo -= loadoutCost(u.weaponId, loadout);
+      picks.push({ uid: u.uid, loadout });
+      entries.push({ uid: u.uid, weaponId: u.weaponId, hp: u.hp, loadout, atkMult: crewAtkMult(crew[i]) });
+    });
+    return { picks, entries, crewIds: crew.slice(0, units.length).map((c) => c.id) };
+  }
+
+  startDefense() {
+    const g = this.fresh();
+    if (!g.raid) return;
+    this.snap = { ...this.snap, game: g };
+    const { picks, entries, crewIds } = this.garrison();
+    this.sortieSquad = picks;
+    this.sortieCrew = crewIds;
+    this.snap = { ...this.snap, battle: createDefense(g.raid, defenseSetup(g, entries)) };
+    this.setUI({ mode: 'battle', speed: 1, result: null, selected: null });
+  }
+
   // ---------- 戦闘 ----------
   setSpeed(speed: number) {
     this.setUI({ speed });
@@ -332,7 +385,9 @@ class Store {
     const b = this.snap.battle;
     if (!b || !b.outcome || this.snap.ui.result) return;
     const r = report(b);
-    const { state, summary } = applyBattle(this.snap.game, b.mission.id, r, this.sortieSquad, Date.now(), this.sortieCrew);
+    const { state, summary } = b.defense
+      ? applyDefense(this.snap.game, r, this.sortieSquad, Date.now(), this.sortieCrew)
+      : applyBattle(this.snap.game, b.mission.id, r, this.sortieSquad, Date.now(), this.sortieCrew);
     this.setGame(state);
     this.save();
     this.setUI({ result: { ...summary, title: b.mission.title } });
@@ -341,7 +396,11 @@ class Store {
   closeResult() {
     const wasBattle = this.snap.ui.mode === 'battle';
     this.snap = { ...this.snap, battle: null };
-    this.setUI({ result: null, mode: 'base', tab: 'missions', missionId: null, squad: wasBattle ? [] : this.snap.ui.squad });
+    const wasDefense = this.snap.ui.result?.title.startsWith('拠点防衛');
+    this.setUI({
+      result: null, mode: 'base', tab: wasDefense ? 'base' : 'missions', missionId: null,
+      squad: wasBattle ? [] : this.snap.ui.squad,
+    });
   }
 }
 

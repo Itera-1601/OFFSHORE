@@ -1,4 +1,4 @@
-import { createInitialState, m2Defaults, m3Defaults } from './game';
+import { createInitialState, m2Defaults, m3Defaults, m4Defaults } from './game';
 import type { GameState } from './types';
 
 const KEY = 'offshore-save-v1';
@@ -21,6 +21,7 @@ export function loadGame(now: number): GameState {
         if (s.version === 3) {
           // チュートリアル導入前のセーブは「済み」として扱う
           if (!s.tutorial) s.tutorial = { step: 0, done: true };
+          if (s.raid === undefined) Object.assign(s, m4Defaults());
           return s as GameState;
         }
       }

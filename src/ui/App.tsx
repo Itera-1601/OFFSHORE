@@ -10,6 +10,7 @@ import { store, useStore, type Tab } from '../store';
 import { effectText } from './effects';
 import { BattleHUD, MissionsView, ResultModal, SquadView, WeaponsView } from './Military';
 import { PeopleView } from './People';
+import { DefensePanel, RaidBanner, RaidOverview } from './Defense';
 import { TitleScreen, TutorialOverlay } from './Intro';
 import { fmtDuration, fmtNum, fmtTime, resColor, resName, signed } from './format';
 
@@ -38,6 +39,7 @@ export function App() {
   return (
     <>
       <TopBar game={game} />
+      {ui.tab === 'base' && <RaidBanner />}
       {ui.tab === 'base' && (
         <aside className="panel">
           <Panel game={game} sel={ui.selected} now={snap.now} />
@@ -164,6 +166,7 @@ function Panel({ game, sel, now }: { game: GameState; sel: Hex | null; now: numb
       <>
         <h1>空き甲板</h1>
         <p className="desc">建てる施設を選ぶ。工事は同時に{BUILD_SLOTS}件まで。</p>
+        <DefensePanel h={sel} />
         <ul className="buildlist">
           {buildableFacilities().map((def) => {
             const blocker = buildBlocker(game, p, def.id);
@@ -217,6 +220,7 @@ function Panel({ game, sel, now }: { game: GameState; sel: Hex | null; now: numb
       ) : (
         <p className="kv">最大レベル</p>
       )}
+      <DefensePanel h={sel} />
     </>
   );
 }
@@ -245,6 +249,7 @@ function Overview({ game }: { game: GameState }) {
         ))}
       </dl>
       {hungry && <p className="reason">食料が尽きそう。養殖プラントを増やそう。</p>}
+      <RaidOverview />
       <h2>メニュー</h2>
       <div className="dev">
         <button type="button" className="small" onClick={() => store.toTitle()}>タイトルへ</button>

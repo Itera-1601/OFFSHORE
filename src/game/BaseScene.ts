@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import { SLOT_OFFSET } from '../core/defense';
 import { expansionSlots, findPlatform, platformLimit } from '../core/game';
 import { HEX_H, hexCorners, hexToPixel, pixelToHex, type Hex } from '../core/hex';
 import { FACILITY, type GameState } from '../core/types';
@@ -161,6 +162,17 @@ export class BaseScene extends Phaser.Scene {
       } else {
         this.label(x, y, '空き', 12, '#C9CED4');
       }
+      // 砲座の防衛設備
+      (p.defenses ?? []).forEach((d, i) => {
+        if (!d) return;
+        const o = SLOT_OFFSET[i];
+        const dx = Math.round(x + o.x * 1.15);
+        const dy = Math.round(y + o.y * 1.25);
+        this.g.fillStyle(0x15191e, 1).fillRect(dx - 5, dy - 3, 10, 9);
+        this.g.fillStyle(d.id === 'def_radar' ? 0x3b5560 : 0x8a8f96, 1).fillRect(dx - 5, dy - 5, 10, 9);
+        this.g.fillStyle(d.id === 'def_radar' ? 0x9fe8ff : 0xe8a04a, 1).fillRect(dx - 1, dy - 2, 2, 2);
+        for (let k = 1; k < d.level; k++) this.g.fillStyle(0xe8c547, 1).fillRect(dx - 5 + k * 3, dy + 5, 2, 2);
+      });
     }
   }
 }

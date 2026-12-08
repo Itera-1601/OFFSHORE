@@ -271,6 +271,77 @@
       "fuel": 30,
       "w": 17,
       "h": 7
+    },
+    "def_mg": {
+      "name": "機関銃座",
+      "branch": "armor",
+      "kinds": [
+        "normal"
+      ],
+      "hp": 260,
+      "atk": 7,
+      "range": 95,
+      "speed": 0,
+      "interval": 0.5,
+      "load": 200,
+      "step": 20,
+      "costPerShot": 0.04,
+      "fuel": 0,
+      "w": 10,
+      "h": 10
+    },
+    "def_aa": {
+      "name": "対空砲台",
+      "branch": "aa",
+      "kinds": [
+        "normal"
+      ],
+      "hp": 240,
+      "atk": 12,
+      "range": 150,
+      "speed": 0,
+      "interval": 0.5,
+      "load": 200,
+      "step": 20,
+      "costPerShot": 0.06,
+      "fuel": 0,
+      "w": 10,
+      "h": 10
+    },
+    "def_coastal": {
+      "name": "沿岸砲",
+      "branch": "armor",
+      "kinds": [
+        "apfsds",
+        "he"
+      ],
+      "hp": 320,
+      "atk": 38,
+      "range": 210,
+      "speed": 0,
+      "interval": 3.0,
+      "load": 30,
+      "step": 2,
+      "costPerShot": 0.6,
+      "fuel": 0,
+      "w": 12,
+      "h": 12
+    },
+    "def_radar": {
+      "name": "レーダー",
+      "branch": "armor",
+      "kinds": [],
+      "hp": 200,
+      "atk": 0,
+      "range": 0,
+      "speed": 0,
+      "interval": 1,
+      "load": 0,
+      "step": 1,
+      "costPerShot": 0,
+      "fuel": 0,
+      "w": 10,
+      "h": 10
     }
   },
   "weapons": [
@@ -422,5 +493,62 @@
     "T2": 2,
     "T3": 3,
     "T4": 4
-  }
+  },
+  "defenses": [
+    {
+      "id": "def_mg",
+      "name": "機関銃座",
+      "short": "機銃座",
+      "type": "def_mg",
+      "gen": "T1",
+      "model": "陣地化した重機関銃",
+      "cost": {
+        "funds": 300,
+        "steel": 200
+      },
+      "desc": "歩兵に強い。弾が安い。"
+    },
+    {
+      "id": "def_aa",
+      "name": "対空砲台",
+      "short": "対空砲",
+      "type": "def_aa",
+      "gen": "T1",
+      "model": "連装対空機関砲",
+      "cost": {
+        "funds": 400,
+        "steel": 250,
+        "electronics": 10
+      },
+      "desc": "ヘリに強い。"
+    },
+    {
+      "id": "def_coastal",
+      "name": "沿岸砲",
+      "short": "沿岸砲",
+      "type": "def_coastal",
+      "gen": "T1",
+      "model": "固定式の艦砲",
+      "cost": {
+        "funds": 700,
+        "steel": 500,
+        "electronics": 15
+      },
+      "desc": "射程が長く、戦車に強い。弾が高い。"
+    },
+    {
+      "id": "def_radar",
+      "name": "レーダー",
+      "short": "レーダー",
+      "type": "def_radar",
+      "gen": "T1",
+      "model": "対空・対水上レーダー",
+      "cost": {
+        "funds": 500,
+        "steel": 150,
+        "electronics": 30
+      },
+      "desc": "攻撃しない。全ての防衛設備の射程と攻撃力が上がる。基地に1つまで。"
+    }
+  ]
 }

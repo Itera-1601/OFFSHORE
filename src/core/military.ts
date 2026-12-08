@@ -43,7 +43,12 @@ export const TYPES = data.types as Record<string, UnitTypeDef>;
 export const WEAPONS = data.weapons as WeaponDef[];
 export const ANALYSIS_REQ = data.analysis as Record<Gen, number>;
 export const ARSENAL_LV_FOR_GEN = data.arsenalLevelForGen as Record<Gen, number>;
-export const WEAPON = Object.fromEntries(WEAPONS.map((w) => [w.id, w])) as Record<string, WeaponDef>;
+export interface DefenseDef extends WeaponDef {
+  desc: string;
+}
+export const DEFENSES = (data as unknown as { defenses: DefenseDef[] }).defenses;
+export const DEFENSE = Object.fromEntries(DEFENSES.map((d) => [d.id, d])) as Record<string, DefenseDef>;
+export const WEAPON = Object.fromEntries([...WEAPONS, ...DEFENSES].map((w) => [w.id, w])) as Record<string, WeaponDef>;
 
 export interface Stats {
   hp: number;
