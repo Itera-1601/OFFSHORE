@@ -135,9 +135,12 @@ export function MissionsView({ snap }: { snap: Snapshot }) {
               </>
             ) : (
               <>
-                <p className="kv">制限時間 {selected.timeLimit}秒</p>
-                <button type="button" className="primary" onClick={() => store.goSquad(selected.id)}>
-                  編成へ
+                <button type="button" className="primary" onClick={() => store.opPrepare(selected.id)}>
+                  作戦を立てる（ルートを選んで指揮）
+                </button>
+                <p className="desc">4人までの部隊で、地図の道を選びながら目標へ向かう。戦闘では隊員ごとに命令を出す。</p>
+                <button type="button" className="small" onClick={() => store.goSquad(selected.id)}>
+                  兵器で戦う（旧方式・制限時間 {selected.timeLimit}秒）
                 </button>
               </>
             )}

@@ -1,0 +1,107 @@
+/* 作戦画面（ルート選択と隊員への命令）。960×540 相当で組み、#ui の倍率に合わせて縮める */
+.ops {
+  position: absolute; left: 0; top: 0;
+  width: calc(var(--gw) * 1.5px); height: 540px;
+  transform: scale(calc(var(--u) / 1.5)); transform-origin: 0 0;
+  box-sizing: border-box; padding: 14px 16px;
+  display: flex; flex-direction: column; gap: 8px;
+  background: #0b1622; color: #e6edf3; font-size: 13px; line-height: 1.35;
+}
+.ops button { font-family: inherit; color: inherit; cursor: pointer; }
+.ops button:disabled { cursor: default; opacity: .45; }
+.ops .opbar {
+  min-height: 40px; display: flex; align-items: center; gap: 14px; padding: 0 12px;
+  background: #122233; border: 2px solid #2b4560; flex: 0 0 auto;
+}
+.ops .opbar h1 { margin: 0; font-size: 16px; font-weight: 400; }
+.ops .sub { font-size: 11px; color: #8aa0b5; }
+.ops .grow { flex: 1; min-width: 0; }
+.ops .box { background: #122233; border: 2px solid #2b4560; padding: 8px 10px; box-sizing: border-box; }
+.ops .muted { color: #8aa0b5; }
+.ops .good { color: #4fd1c5; }
+.ops .bad { color: #ff8a7a; }
+.ops .amber { color: #f2b33d; }
+.ops .btn {
+  min-height: 44px; padding: 0 12px; background: #122233; border: 2px solid #5a7590; font-size: 13px;
+}
+.ops .btn.primary { background: #f2b33d; color: #0b1622; border-color: #f2b33d; font-size: 14px; }
+.ops .btn.on { background: #2a2414; border-color: #f2b33d; color: #f2b33d; }
+.ops .alert { display: flex; gap: 3px; }
+.ops .alert span { width: 9px; height: 14px; background: #24384d; }
+.ops .alert span.lit { background: #f2b33d; }
+.ops .alert span.hot { background: #ff6b5b; }
+.ops .hp { height: 4px; background: #24384d; width: 100%; }
+.ops .hp > span { display: block; height: 4px; }
+
+/* 作戦マップ */
+.ops .map { position: relative; width: 624px; height: 304px; background: #0e1c2b; border: 2px solid #2b4560; flex: 0 0 auto; }
+.ops .node {
+  position: absolute; width: 34px; height: 34px; box-sizing: border-box; padding: 0;
+  display: flex; align-items: center; justify-content: center; font-size: 13px;
+  background: #15212e; border: 2px solid #3d5a78; color: #8aa0b5;
+}
+.ops .node.done { background: #16303a; border-color: #4fd1c5; color: #4fd1c5; }
+.ops .node.fight, .ops .node.goal { color: #ff8a7a; }
+.ops .node.goal { width: 40px; height: 40px; border: 3px solid #ff6b5b; background: #2a1420; }
+.ops .node.hidden { border-style: dashed; }
+.ops .node.can { border-color: #f2b33d; border-style: dashed; box-shadow: 0 0 0 3px rgba(242, 179, 61, .2); }
+.ops .node.sel { border-style: solid; box-shadow: 0 0 0 4px rgba(242, 179, 61, .45); }
+.ops .node.here { background: #2a2414; border-color: #f2b33d; color: #f2b33d; box-shadow: 0 0 0 4px rgba(242, 179, 61, .25); }
+.ops .nlabel { position: absolute; width: 90px; text-align: center; font-size: 10px; color: #cfd9e3; pointer-events: none; line-height: 1.25; }
+.ops .cond {
+  position: absolute; padding: 0 4px; font-size: 10px; background: #0e1c2b; border: 1px solid #f2b33d; color: #f2b33d;
+  transform: translate(-50%, -50%); white-space: nowrap; pointer-events: none;
+}
+.ops .cond.ng { border-color: #ff6b5b; color: #ff8a7a; }
+
+/* 戦場 */
+.ops .field { position: relative; width: 904px; height: 254px; background: #13212f; border: 2px solid #2b4560; overflow: hidden; flex: 0 0 auto; align-self: center; }
+.ops .unit {
+  position: absolute; width: 84px; display: flex; flex-direction: column; align-items: center; gap: 1px;
+  padding: 0; background: transparent; border: 0; transform: translate(-50%, -26px);
+}
+.ops .unit .utag { font-size: 10px; height: 13px; white-space: nowrap; }
+.ops .unit .nm { font-size: 10px; white-space: nowrap; color: #cfd9e3; }
+.ops .unit .bd {
+  width: 22px; height: 22px; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
+  font-size: 11px; background: #0b1622; border: 2px solid #4fd1c5; color: #4fd1c5;
+}
+.ops .unit .hp { width: 30px; }
+.ops .cover { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 1px; pointer-events: none; }
+.ops .cover .cb { width: 100%; box-sizing: border-box; border: 2px solid; }
+.ops .cover .cl { font-size: 9px; white-space: nowrap; }
+.ops .marker {
+  position: absolute; width: 84px; display: flex; flex-direction: column; align-items: center; padding: 0;
+  background: transparent; border: 0; transform: translate(-50%, -13px);
+}
+.ops .marker .ring {
+  width: 26px; height: 26px; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
+  border: 2px dashed rgba(242, 179, 61, .7); border-radius: 50%; color: #f2b33d; background: rgba(11, 22, 34, .6);
+}
+.ops .log { position: absolute; left: 8px; top: 4px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; z-index: 3; }
+.ops .log button { padding: 1px 6px; font-size: 11px; text-align: left; border: 0; border-left: 3px solid #5a7590; background: rgba(11, 22, 34, .85); color: #8aa0b5; }
+.ops .log .danger { border-left-color: #ff6b5b; color: #ff8a7a; }
+.ops .log .warn { border-left-color: #f2b33d; color: #f2b33d; }
+.ops .log .info { border-left-color: #4fd1c5; color: #cfd9e3; }
+.ops .pip { flex: 1; height: 12px; background: #24384d; }
+.ops .pip.on { background: #f2b33d; }
+.ops .member {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 5px 8px; min-height: 44px; min-width: 0;
+  text-align: left; background: #122233; border: 2px solid #2b4560; overflow: hidden;
+}
+.ops .member.on { background: #2a2414; border-color: #f2b33d; }
+.ops .order {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-height: 44px;
+  background: #122233; border: 2px solid #5a7590;
+}
+.ops .overlay {
+  position: absolute; inset: 0; background: rgba(4, 9, 16, .7); display: flex; align-items: center; justify-content: center; z-index: 5;
+}
+.ops .overlay .box { min-width: 360px; display: flex; flex-direction: column; gap: 8px; padding: 16px 20px; }
+.ops .card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 8px; text-align: left;
+  background: #122233; border: 2px solid #2b4560; min-height: 44px;
+}
+.ops .card.on { background: #2a2414; border-color: #f2b33d; }
+.ops .gunbtn { min-height: 32px; padding: 0 6px; font-size: 11px; background: #0e1c2b; border: 2px solid #3d5a78; }
+.ops .gunbtn.on { border-color: #f2b33d; color: #f2b33d; background: #2a2414; }

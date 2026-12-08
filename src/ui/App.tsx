@@ -12,6 +12,7 @@ import { BattleHUD, MissionsView, ResultModal, SquadView, WeaponsView } from './
 import { PeopleView } from './People';
 import { DefensePanel, RaidBanner, RaidOverview } from './Defense';
 import { TitleScreen, TutorialOverlay } from './Intro';
+import { OpsScreen } from './Ops';
 import { fmtDuration, fmtNum, fmtTime, resColor, resName, signed } from './format';
 
 const TABS: { id: Tab; label: string; note: string }[] = [
@@ -27,6 +28,19 @@ export function App() {
   const { game, ui } = snap;
   const unread = (game.reports ?? []).filter((r) => !r.read).length;
   if (ui.screen === 'title') return <TitleScreen />;
+  if (ui.mode === 'op') {
+    return (
+      <>
+        <OpsScreen snap={snap} />
+        <TutorialOverlay />
+        {ui.toast && (
+          <div key={ui.toast.id} className={`toast${ui.toast.bad ? ' bad' : ''}`} role="status">
+            {ui.toast.text}
+          </div>
+        )}
+      </>
+    );
+  }
   if (ui.mode === 'battle') {
     return (
       <>

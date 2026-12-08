@@ -16,6 +16,13 @@ import { trustTier, type Merc } from './core/people';
 import { clearSave, hasSave, loadGame, saveGame } from './core/save';
 import { TUTORIAL } from './ui/tutorial';
 import type { FacilityId, GameState } from './core/types';
+import { mercCapacity, busyMercs } from './core/game';
+import { suggestGun, soldierOf, type GunId } from './core/ops/gear';
+import {
+  applyOperation, createOperation, endBattle, moveTo, opCandidates, retreatOp,
+  type OpSummary, type Operation, type SquadChoice,
+} from './core/ops/operation';
+import { DT, abortBattle, issueAim, issueOrder, step, type AimTarget, type OrderKind, type Skirmish } from './core/ops/skirmish';
 
 export type Tab = 'base' | 'missions' | 'squads' | 'weapons' | 'people';
 
@@ -25,12 +32,16 @@ export interface UIState {
   toast: { id: number; text: string; bad?: boolean } | null;
   missionId: number | null;
   squad: SquadPick[];
-  mode: 'base' | 'battle';
+  mode: 'base' | 'battle' | 'op';
   speed: number;
   result: (BattleSummary & { title: string }) | null;
   screen: 'title' | 'game';
   hasSave: boolean;
   deploySel: number | null; // 配置フェーズで選んでいる兵器（戦闘内ID）
+  opPrep: { missionId: number; picks: SquadChoice[] } | null;
+  opNode: string | null;
+  opSel: number | 'all' | null;
+  opSummary: OpSummary | null;
 }
 
 export interface Snapshot {
@@ -38,6 +49,9 @@ export interface Snapshot {
   ui: UIState;
   now: number;
   battle: Battle | null;
+  op: Operation | null;
+  sk: Skirmish | null;
+  rev: number;
 }
 
 type Listener = () => void;
@@ -45,6 +59,7 @@ type Listener = () => void;
 const initialUI = (): UIState => ({
   selected: null, tab: 'base', toast: null, missionId: null, squad: [], mode: 'base', speed: 1, result: null,
   screen: 'title', hasSave: false, deploySel: null,
+  opPrep: null, opNode: null, opSel: null, opSummary: null,
 });
 
 class Store {
@@ -57,7 +72,7 @@ class Store {
   constructor() {
     const now = Date.now();
     const existed = hasSave();
-    this.snap = { game: tick(loadGame(now), now), ui: { ...initialUI(), hasSave: existed }, now, battle: null };
+    this.snap = { game: tick(loadGame(now), now), ui: { ...initialUI(), hasSave: existed }, now, battle: null, op: null, sk: null, rev: 0 };
   }
 
   get = () => this.snap;
@@ -109,7 +124,7 @@ class Store {
 
   newGame() {
     clearSave();
-    this.snap = { ...this.snap, game: createInitialState(Date.now()), ui: { ...initialUI(), screen: 'game', hasSave: true }, battle: null };
+    this.snap = { ...this.snap, game: createInitialState(Date.now()), ui: { ...initialUI(), screen: 'game', hasSave: true }, battle: null, op: null, sk: null };
     this.save();
     this.emit();
   }
@@ -492,6 +507,175 @@ class Store {
       squad: wasBattle ? [] : this.snap.ui.squad,
     });
   }
+  // ───────── 作戦（ルート選択と隊員への命令） ─────────
+
+  private bump() {
+    this.snap = { ...this.snap, rev: this.snap.rev + 1, now: Date.now() };
+    this.emit();
+  }
+
+  opPrepare(missionId: number) {
+    const g = this.snap.game;
+    const cands = opCandidates(g, Date.now(), busyMercs(g))
+      .map((m) => ({ m, p: soldierOf(m).power }))
+      .sort((a, b) => b.p - a.p)
+      .slice(0, 4);
+    const picks = cands.map(({ m }, i) => ({ mercId: m.id, gun: suggestGun(m, i) }));
+    this.setUI({ mode: 'op', opPrep: { missionId, picks }, opSummary: null, opNode: null, opSel: null, speed: 1 });
+  }
+
+  opTogglePick(mercId: number) {
+    const prep = this.snap.ui.opPrep;
+    if (!prep) return;
+    const has = prep.picks.some((p) => p.mercId === mercId);
+    if (!has && prep.picks.length >= 4) {
+      this.toast('部隊は4人まで', true);
+      return;
+    }
+    const m = this.snap.game.mercs.find((x) => x.id === mercId);
+    const picks = has ? prep.picks.filter((p) => p.mercId !== mercId) : [...prep.picks, { mercId, gun: m ? suggestGun(m, prep.picks.length) : 'ar' as GunId }];
+    this.setUI({ opPrep: { ...prep, picks } });
+  }
+
+  opSetGun(mercId: number, gun: GunId) {
+    const prep = this.snap.ui.opPrep;
+    if (!prep) return;
+    this.setUI({ opPrep: { ...prep, picks: prep.picks.map((p) => (p.mercId === mercId ? { ...p, gun } : p)) } });
+  }
+
+  opCaptain(mercId: number) {
+    const prep = this.snap.ui.opPrep;
+    if (!prep) return;
+    const me = prep.picks.find((p) => p.mercId === mercId);
+    if (!me) return;
+    this.setUI({ opPrep: { ...prep, picks: [me, ...prep.picks.filter((p) => p !== me)] } });
+  }
+
+  opCancel() {
+    this.setUI({ mode: 'base', opPrep: null, tab: 'missions' });
+  }
+
+  opStart() {
+    const prep = this.snap.ui.opPrep;
+    const g = this.snap.game;
+    const m = g.missions.find((x) => x.id === prep?.missionId);
+    if (!prep || !m || prep.picks.length === 0) return;
+    const op = createOperation(g, m, prep.picks, levelOf(g, 'intel'));
+    this.snap = { ...this.snap, op, sk: null };
+    this.setUI({ opPrep: null, opNode: null });
+  }
+
+  opSelectNode(id: string | null) {
+    this.setUI({ opNode: id });
+  }
+
+  opMove() {
+    const op = this.snap.op;
+    const to = this.snap.ui.opNode;
+    if (!op || !to) return;
+    const res = moveTo(op, to);
+    if (!res.ok) {
+      this.toast(res.reason ?? '進めない', true);
+      return;
+    }
+    this.snap = { ...this.snap, sk: res.battle ?? null };
+    this.snap.ui = { ...this.snap.ui, opNode: null, opSel: null };
+    if (op.phase === 'done') this.opFinish();
+    else this.bump();
+  }
+
+  opRetreat() {
+    const op = this.snap.op;
+    if (!op) return;
+    retreatOp(op);
+    this.opFinish();
+  }
+
+  private opFinish() {
+    const op = this.snap.op;
+    if (!op) return;
+    const g = this.snap.game;
+    const m = g.missions.find((x) => x.id === op.missionId);
+    const { state, summary } = applyOperation(g, op, m, Date.now(), mercCapacity(g));
+    this.snap = { ...this.snap, sk: null };
+    this.setGame(state);
+    this.save();
+    this.setUI({ opSummary: summary });
+  }
+
+  opClose() {
+    this.snap = { ...this.snap, op: null, sk: null };
+    this.setUI({ mode: 'base', tab: 'missions', opSummary: null, missionId: null });
+  }
+
+  skSelect(sel: number | 'all') {
+    this.setUI({ opSel: sel });
+  }
+
+  private skTargets(): number[] {
+    const sk = this.snap.sk;
+    const sel = this.snap.ui.opSel;
+    if (!sk || sel === null) return [];
+    if (sel === 'all') return sk.units.filter((u) => u.side === 'ally' && !u.downed && !u.withdrawn).map((u) => u.id);
+    return [sel];
+  }
+
+  skOrder(kind: OrderKind) {
+    const sk = this.snap.sk;
+    if (!sk) return;
+    const ids = this.skTargets();
+    if (ids.length === 0) {
+      this.toast('先に隊員を選ぶ', true);
+      return;
+    }
+    if (!issueOrder(sk, ids, kind)) this.toast('今は出せない', true);
+    this.bump();
+  }
+
+  skAim(target: AimTarget) {
+    const sk = this.snap.sk;
+    if (!sk) return;
+    const ids = this.skTargets();
+    if (ids.length === 0) {
+      this.toast('先に隊員を選ぶ', true);
+      return;
+    }
+    if (!issueAim(sk, ids, target)) this.toast('指揮ポイントが足りない', true);
+    this.bump();
+  }
+
+  skAbort() {
+    const sk = this.snap.sk;
+    if (!sk) return;
+    if (!abortBattle(sk)) this.toast('指揮ポイントが足りない', true);
+    this.bump();
+  }
+
+  /** 戦闘が終わった後、作戦マップへ戻る */
+  skContinue() {
+    const { op, sk } = this.snap;
+    if (!op || !sk || !sk.outcome) return;
+    endBattle(op, sk);
+    this.snap = { ...this.snap, sk: null };
+    if (op.phase === 'done') this.opFinish();
+    else this.bump();
+  }
+
+  private skAcc = 0;
+  /** 100ミリ秒ごとに戦闘を進める */
+  skTick() {
+    const sk = this.snap.sk;
+    if (!sk || sk.outcome || this.snap.ui.mode !== 'op') return;
+    this.skAcc += this.snap.ui.speed;
+    let n = 0;
+    while (this.skAcc >= 1 && n < 4) {
+      step(sk, DT);
+      this.skAcc -= 1;
+      n++;
+    }
+    if (n > 0) this.bump();
+  }
+
 }
 
 export const store = new Store();
@@ -504,6 +688,7 @@ export const intelLevel = (g: GameState) => levelOf(g, 'intel');
 
 export function startLoop() {
   setInterval(() => store.update(), 250);
+  setInterval(() => store.skTick(), 100);
   setInterval(() => store.save(), 5000);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') store.save();

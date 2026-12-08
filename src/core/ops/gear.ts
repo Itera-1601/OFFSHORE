@@ -1,0 +1,110 @@
+import { trustTier, type Merc } from '../people';
+
+/** 歩兵の武器の種類 */
+export type GunId = 'hg' | 'smg' | 'sg' | 'ar' | 'mg' | 'sr';
+
+export interface Gun {
+  id: GunId;
+  name: string;
+  short: string;
+  /** 距離ごとの命中の基本値 [近, 中, 遠] */
+  range: [number, number, number];
+  dmg: number;
+  /** 1秒あたりの射撃回数 */
+  rof: number;
+  /** 遮蔽物を壊す力（倍率） */
+  coverDmg: number;
+  /** 足の速さの倍率（重いほど遅い） */
+  speed: number;
+  /** 1発あたりの弾薬の消費 */
+  ammo: number;
+  desc: string;
+}
+
+export const GUNS: Record<GunId, Gun> = {
+  hg: { id: 'hg', name: 'ハンドガン', short: '拳銃', range: [0.75, 0.35, 0.15], dmg: 9, rof: 1.2, coverDmg: 1, speed: 1.05, ammo: 0.03, desc: '軽い。近距離向け。弾をほとんど使わない' },
+  smg: { id: 'smg', name: 'サブマシンガン', short: 'SMG', range: [0.75, 0.55, 0.15], dmg: 6, rof: 3, coverDmg: 1, speed: 1, ammo: 0.05, desc: '軽くて連射が速い。遠くには当たらない' },
+  sg: { id: 'sg', name: 'ショットガン', short: '散弾', range: [0.9, 0.35, 0.15], dmg: 22, rof: 0.7, coverDmg: 3, speed: 0.95, ammo: 0.07, desc: '近いと一撃が重い。突撃向け' },
+  ar: { id: 'ar', name: 'アサルトライフル', short: '小銃', range: [0.55, 0.75, 0.35], dmg: 9, rof: 2, coverDmg: 1.5, speed: 0.95, ammo: 0.05, desc: 'どの距離でも使える' },
+  mg: { id: 'mg', name: '機関銃', short: '機関銃', range: [0.55, 0.55, 0.55], dmg: 8, rof: 4, coverDmg: 4, speed: 0.75, ammo: 0.07, desc: '遮蔽物をよく壊す。重くて弾を多く使う' },
+  sr: { id: 'sr', name: '狙撃銃', short: '狙撃', range: [0.15, 0.55, 0.9], dmg: 40, rof: 0.4, coverDmg: 2, speed: 0.9, ammo: 0.08, desc: '遠くの敵によく当たる。近いと当たらない' },
+};
+export const GUN_IDS = Object.keys(GUNS) as GunId[];
+
+/** 距離の帯（近・中・遠）の境目 */
+export const BAND_NEAR = 220;
+export const BAND_MID = 480;
+export const bandOf = (dist: number) => (dist < BAND_NEAR ? 0 : dist < BAND_MID ? 1 : 2);
+export const BAND_NAME = ['近', '中', '遠'];
+export const mark = (v: number) => (v >= 0.9 ? '◎◎' : v >= 0.75 ? '◎' : v >= 0.55 ? '○' : v >= 0.35 ? '△' : '×');
+
+/** 隊員の特性 */
+export type TraitId = 'swift' | 'precise' | 'quick' | 'tough' | 'stealthy' | 'eagle' | 'leader';
+export const TRAIT_NAME: Record<TraitId, string> = {
+  swift: '俊足',
+  precise: '精密',
+  quick: '即応',
+  tough: '頑丈',
+  stealthy: '隠密上手',
+  eagle: '目がいい',
+  leader: '指揮',
+};
+export const TRAIT_DESC: Record<TraitId, string> = {
+  swift: '足が速い',
+  precise: 'よく当たる',
+  quick: '命令への反応が速い',
+  tough: 'HPが多く、倒れても死ににくい',
+  stealthy: '警戒度を上げにくい。見張りを静かに倒せる',
+  eagle: '視界が広い。罠を見破る',
+  leader: '隊長にすると指揮ポイントが早く貯まる',
+};
+const TRAIT_IDS = Object.keys(TRAIT_NAME) as TraitId[];
+
+/** 名前と番号から決まる、ずっと同じ値 */
+function hash(n: number) {
+  let x = (n * 2654435761) >>> 0;
+  x ^= x >>> 15;
+  x = Math.imul(x, 2246822519) >>> 0;
+  x ^= x >>> 13;
+  return x >>> 0;
+}
+
+export interface SoldierStats {
+  power: number; // 戦闘力
+  traits: TraitId[];
+}
+
+/** 傭兵の戦闘力と特性（戦闘の適性と番号から決まる） */
+export function soldierOf(m: Merc): SoldierStats {
+  const h = hash(m.id + 7);
+  const power = Math.round(18 + m.apt.combat * 10 + (h % 11) - 5 + Math.min(10, m.trust / 10));
+  const traits: TraitId[] = [TRAIT_IDS[h % TRAIT_IDS.length]];
+  if (m.apt.combat >= 4) {
+    const t2 = TRAIT_IDS[(h >>> 8) % TRAIT_IDS.length];
+    if (t2 !== traits[0]) traits.push(t2);
+  }
+  return { power, traits };
+}
+
+/** 命令が届いて動き出すまでの秒数 */
+export function lagOf(power: number, traits: TraitId[], trust: number, isCaptain: boolean): number {
+  const tier = trustTier(trust);
+  const trustAdd = { distrust: 1.5, normal: 0.6, loyal: 0.2, devoted: 0 }[tier];
+  let lag = (isCaptain ? 0.2 : 0.6) + Math.max(0, 1.2 - power / 60) + trustAdd;
+  if (traits.includes('quick')) lag *= 0.6;
+  return Math.max(0.2, Math.round(lag * 10) / 10);
+}
+
+/** 指揮ポイントが1貯まる秒数 */
+export function cpPeriodOf(captainPower: number, captainTraits: TraitId[]): number {
+  let p = 6.5 - captainPower / 25;
+  if (captainTraits.includes('leader')) p *= 0.7;
+  return Math.max(2, Math.round(p * 10) / 10);
+}
+
+/** その隊員に合いそうな武器 */
+export function suggestGun(m: Merc, index: number): GunId {
+  const h = hash(m.id + 3);
+  const order: GunId[] = ['ar', 'mg', 'sr', 'smg', 'sg'];
+  return order[(h + index) % order.length];
+}
