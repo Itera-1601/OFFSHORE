@@ -19,8 +19,10 @@ export const MAX_SQUAD = 4;
 /** 隊員1人が運べる量。弾薬1＝1、救急キット1＝5 */
 export const CARRY_PER_MEMBER = 25;
 export const MEDKIT_WEIGHT = 5;
+/** 拳銃弾は軽い（4つで重さ1） */
+export const PISTOL_WEIGHT = 0.25;
 export const carryCap = (members: number) => members * CARRY_PER_MEMBER;
-export const loadWeight = (ammo: number, medkits: number) => ammo + medkits * MEDKIT_WEIGHT;
+export const loadWeight = (ammo: number, medkits: number, pistol = 0) => Math.ceil(ammo + medkits * MEDKIT_WEIGHT + pistol * PISTOL_WEIGHT);
 /** 遮蔽物の陰にいるときに受けるダメージ */
 const COVER_TAKEN = 0.65;
 export const AREA_NAME = ['上陸地点', '前線', '目標地点'];
@@ -34,6 +36,15 @@ const FATAL_CHANCE = 0.4;
 const HIDE_TAKEN = 0.35;
 const HIDE_ROF = 0.4;
 const MEDKIT_HEAL = 55;
+
+/** 部隊の射撃方針：弾薬の減り方を戦闘中に調整する */
+export type FireMode = 'save' | 'normal' | 'full';
+export const FIRE_MODE: Record<FireMode, { name: string; rof: number; acc: number; desc: string }> = {
+  save: { name: '節約', rof: 0.5, acc: 1.15, desc: '狙って撃つ。弾の減りが半分、敵が減るのは遅い' },
+  normal: { name: '通常', rof: 1, acc: 1, desc: 'ふつうに撃つ' },
+  full: { name: '全力', rof: 1.6, acc: 0.85, desc: '撃ちまくる。早く倒せるが弾の減りが1.6倍' },
+};
+export const FIRE_MODES = Object.keys(FIRE_MODE) as FireMode[];
 
 export type Objective = 'raid' | 'rescue' | 'destroy';
 export const OBJECTIVE_NAME: Record<Objective, string> = { raid: '制圧', rescue: '救出', destroy: '破壊' };
@@ -85,6 +96,9 @@ export interface Fighter {
   inCover: boolean;
   suppressedUntil: number;
   moving: boolean;
+  /** 拳銃に持ち替えている */
+  sidearm: boolean;
+  outWarned: boolean;
   shots: number;
   hits: number;
   dmgDealt: number;
@@ -167,6 +181,9 @@ export interface Sortie {
   events: SoundEvent[];
   ammo: number;
   ammoTaken: number;
+  pistol: number;
+  pistolTaken: number;
+  emptyWarned: boolean;
   medkits: number;
   medkitsTaken: number;
   kills: number;
@@ -174,6 +191,7 @@ export interface Sortie {
   slowUntil: number;
   outcome: null | 'win' | 'lose' | 'retreat';
   areaAnnounced: number;
+  fireMode: FireMode;
 }
 
 export interface SquadChoice {
@@ -186,7 +204,7 @@ export interface SquadChoice {
 function blank(id: number, side: 'ally' | 'enemy', name: string, gun: GunId, x: number, y: number, hp: number, power: number, acc: number, speed: number): Fighter {
   return {
     id, side, name, gun, x, y, hp, maxHp: hp, power, acc, speed, cool: 0.5 + (id % 5) * 0.2, mag: GUNS[gun].mag, reloadUntil: 0,
-    traits: [], trust: 50, state: 'fight', downUntil: 0, rescueOf: null, inCover: false, suppressedUntil: 0, moving: false, shots: 0, hits: 0, dmgDealt: 0, dmgTaken: 0, carriedBy: null, lowWarned: false, kills: 0,
+    traits: [], trust: 50, state: 'fight', downUntil: 0, rescueOf: null, inCover: false, suppressedUntil: 0, moving: false, sidearm: false, outWarned: false, shots: 0, hits: 0, dmgDealt: 0, dmgTaken: 0, carriedBy: null, lowWarned: false, kills: 0,
     kind: 'grunt', area: 0, awake: side === 'ally', rusher: false, alive: true,
   };
 }
@@ -196,24 +214,32 @@ const GRUNT_NAMES = ['敵兵', '敵兵', '歩哨', '傭兵', '敵兵'];
 
 export interface Load {
   ammo: number;
+  pistol: number;
   medkits: number;
 }
 
 /** 持ち物の上限（本部の在庫と、運べる量） */
 export function loadBlocker(s: GameState, members: number, load: Load): string | null {
-  if (load.ammo > Math.floor(s.resources.ammo)) return '本部の弾薬が足りない';
+  if (load.ammo + load.pistol > Math.floor(s.resources.ammo)) return '本部の弾薬が足りない';
   if (load.medkits > Math.floor(s.resources.medkit ?? 0)) return '本部の救急キットが足りない';
-  if (loadWeight(load.ammo, load.medkits) > carryCap(members)) return '運べる量を超えている';
-  if (load.ammo <= 0) return '弾薬を持っていこう';
+  if (loadWeight(load.ammo, load.medkits, load.pistol) > carryCap(members)) return '運べる量を超えている';
+  if (load.ammo + load.pistol <= 0) return '弾薬を持っていこう';
   return null;
 }
 
-/** はじめに入れておく持ち物（弾薬多め、キット2つ） */
+/** はじめに入れておく持ち物（主武器の弾を多め、拳銃弾12、キット2つ） */
 export function defaultLoad(s: GameState, members: number): Load {
+  const stock = Math.floor(s.resources.ammo);
   const medkits = Math.min(2, Math.floor(s.resources.medkit ?? 0));
-  const ammo = Math.max(0, Math.min(Math.floor(s.resources.ammo), carryCap(members) - medkits * MEDKIT_WEIGHT));
-  return { ammo, medkits };
+  const pistol = Math.min(12, stock);
+  const ammo = Math.max(0, Math.min(stock - pistol, carryCap(members) - medkits * MEDKIT_WEIGHT - Math.ceil(pistol * PISTOL_WEIGHT)));
+  return { ammo, pistol, medkits };
 }
+
+/** 今持っている武器（拳銃に持ち替えていれば拳銃） */
+export const gunOf = (f: Fighter): GunId => (f.sidearm ? 'hg' : f.gun);
+/** その武器が使う弾（拳銃は拳銃弾、ほかは主武器の弾） */
+const poolOf = (g: GunId) => (g === 'hg' ? 'pistol' : 'ammo');
 
 export function createSortie(s: GameState, m: Mission, picks: SquadChoice[], load?: Load): Sortie {
   const r = rng(m.seed ^ 0x51de);
@@ -272,11 +298,12 @@ export function createSortie(s: GameState, m: Mission, picks: SquadChoice[], loa
   }
   const ld = load ?? defaultLoad(s, picks.length);
   const ammo = Math.min(ld.ammo, Math.floor(s.resources.ammo));
+  const pistol = Math.min(ld.pistol ?? 0, Math.max(0, Math.floor(s.resources.ammo) - ammo));
   const medkits = Math.min(ld.medkits, Math.floor(s.resources.medkit ?? 0));
   return {
     missionId: m.id, title: m.title, place: placeOf(m), objective: objectiveOf(m), stars, seed: m.seed, r, t: 0,
     squadX: 140, area: 0, allies, enemies, props, fx: [], fxSeq: 0, pops: [], popSeq: 0, lines: [], lineSeq: 0, events: [],
-    ammo, ammoTaken: ammo, medkits, medkitsTaken: medkits, kills: 0, streak: { n: 0, at: -9 }, slowUntil: 0, outcome: null, areaAnnounced: -1,
+    ammo, ammoTaken: ammo, pistol, pistolTaken: pistol, emptyWarned: false, medkits, medkitsTaken: medkits, kills: 0, streak: { n: 0, at: -9 }, slowUntil: 0, outcome: null, areaAnnounced: -1, fireMode: 'normal',
   };
 }
 
@@ -299,12 +326,13 @@ function pop(so: Sortie, x: number, y: number, text: string) {
 
 export function hitChance(so: Sortie, a: Fighter, b: Fighter) {
   const band = bandOf(dist(a, b));
-  let p = GUNS[a.gun].range[band] * a.acc;
+  const ag = gunOf(a);
+  let p = GUNS[ag].range[band] * a.acc * (a.side === 'ally' ? FIRE_MODE[so.fireMode].acc : 1);
   if (band === 2 && a.traits.includes('eagle')) p *= 1.25;
   if (b.traits.includes('stealthy')) p *= 0.8;
   if (b.side === 'ally' && b.state === 'hide') p *= 0.5;
-  if (b.inCover && a.gun !== 'sr') p *= 0.8;
-  if (b.moving) p *= a.gun === 'sr' ? 0.35 : 0.6;
+  if (b.inCover && ag !== 'sr') p *= 0.8;
+  if (b.moving) p *= ag === 'sr' ? 0.35 : 0.6;
   if (b.side === 'ally' && (b.state === 'rescuing' || b.state === 'carrying')) p *= 1.2;
   if (b.state === 'down') p *= 0.8;
   return Math.max(0.03, Math.min(0.95, p));
@@ -372,6 +400,32 @@ export function rescue(so: Sortie, downedId: number): boolean {
   return true;
 }
 
+export function switchBlocker(so: Sortie, id: number): string | null {
+  const a = so.allies.find((x) => x.id === id);
+  if (!a || so.outcome) return '選べない';
+  if (a.state !== 'fight' && a.state !== 'hide') return STATE_NAME[a.state];
+  if (a.gun === 'hg') return '拳銃しか持っていない';
+  if (!a.sidearm && so.pistol <= 0) return '拳銃弾がない';
+  if (a.sidearm && so.ammo <= 0) return '主武器の弾がない';
+  return null;
+}
+
+/** 主武器と拳銃を持ち替える（拳銃は弱いが、弾が軽く減りも少ない） */
+export function switchWeapon(so: Sortie, id: number): boolean {
+  if (switchBlocker(so, id)) return false;
+  const a = so.allies.find((x) => x.id === id)!;
+  a.sidearm = !a.sidearm;
+  a.mag = GUNS[gunOf(a)].mag;
+  a.reloadUntil = so.t + 0.8;
+  a.outWarned = false;
+  return true;
+}
+
+export function setFireMode(so: Sortie, mode: FireMode) {
+  if (so.outcome) return;
+  so.fireMode = mode;
+}
+
 /** 任務をあきらめて全員で撤退する（瀕死の隊員も連れて帰る） */
 export function retreat(so: Sortie) {
   if (so.outcome) return;
@@ -383,7 +437,7 @@ export function retreat(so: Sortie) {
 function hurtEnemy(so: Sortie, u: Fighter, target: Fighter, dmg: number) {
   const r = so.r;
   so.events.push({ kind: 'hit' });
-  const d = Math.min(target.hp, dmg * r.range(0.85, 1.15) * (target.inCover && u.gun !== 'sr' ? COVER_TAKEN : 1));
+  const d = Math.min(target.hp, dmg * r.range(0.85, 1.15) * (target.inCover && gunOf(u) !== 'sr' ? COVER_TAKEN : 1));
   target.hp -= d;
   u.hits += 1;
   u.dmgDealt += d;
@@ -402,8 +456,32 @@ function hurtEnemy(so: Sortie, u: Fighter, target: Fighter, dmg: number) {
 
 function fire(so: Sortie, u: Fighter) {
   const r = so.r;
-  const gun = GUNS[u.gun];
+  const gid = gunOf(u);
+  const gun = GUNS[gid];
   if (u.reloadUntil > so.t) return;
+  // 弾の残り：主武器の弾が切れたら拳銃へ。拳銃弾も切れたら撃てない
+  if (u.side === 'ally' && so[poolOf(gid)] <= 0) {
+    if (!u.sidearm && u.gun !== 'hg' && so.pistol > 0) {
+      u.sidearm = true;
+      u.mag = GUNS.hg.mag;
+      u.reloadUntil = so.t + 0.8;
+      if (!u.outWarned) say(so, u.id, '弾切れ！ 拳銃に持ち替える');
+      u.outWarned = true;
+      return;
+    }
+    if (u.sidearm && so.ammo > 0 && u.gun !== 'hg') {
+      u.sidearm = false;
+      u.mag = GUNS[u.gun].mag;
+      u.reloadUntil = so.t + 0.8;
+      return;
+    }
+    u.cool = 1;
+    if (!so.emptyWarned && so.ammo <= 0 && so.pistol <= 0) {
+      so.emptyWarned = true;
+      say(so, u.id, '撃つ弾がない！ 撤退を！', true);
+    }
+    return;
+  }
   if (u.mag <= 0) {
     u.mag = gun.mag;
     u.reloadUntil = so.t + gun.reload * (u.traits.includes('quick') ? 0.6 : 1);
@@ -437,29 +515,27 @@ function fire(so: Sortie, u: Fighter) {
   // 戦闘力が高いほど一発が重い
   let dmg = gun.dmg * (u.side === 'ally' ? ALLY_DMG : ENEMY_DMG) * (0.6 + u.power / 100);
   if (u.side === 'ally') {
+    rof *= FIRE_MODE[so.fireMode].rof;
     if (u.state === 'hide') rof *= HIDE_ROF;
-    if (so.ammo > 0) so.ammo = Math.max(0, so.ammo - gun.ammo);
-    else {
-      rof *= 0.4;
-      dmg *= 0.6;
-    }
+    const pool = poolOf(gid);
+    so[pool] = Math.max(0, so[pool] - gun.ammo);
   }
   u.cool = (1 / rof) * r.range(0.85, 1.15);
   u.mag -= 1;
   u.shots += 1;
   // 機関銃は当たらなくても相手を押さえ込む（制圧）
-  if (u.gun === 'mg') target.suppressedUntil = so.t + 1.2;
+  if (gid === 'mg') target.suppressedUntil = so.t + 1.2;
   const hit = r.next() < hitChance(so, u, target);
   so.fxSeq += 1;
   so.fx.push({
-    id: so.fxSeq, t: so.t, gun: u.gun, x1: u.x, y1: u.y,
+    id: so.fxSeq, t: so.t, gun: gid, x1: u.x, y1: u.y,
     x2: target.x + (hit ? 0 : r.range(-20, 20)), y2: target.y + (hit ? 0 : r.range(-20, 20)), hit, side: u.side,
   });
-  so.events.push({ kind: 'shot', gun: u.gun, side: u.side });
+  so.events.push({ kind: 'shot', gun: gid, side: u.side });
   if (target.side === 'enemy') {
     if (hit) hurtEnemy(so, u, target, dmg);
     // 散弾は周りの敵にも当たる
-    if (u.gun === 'sg') {
+    if (gid === 'sg') {
       for (const e of so.enemies) {
         if (e === target || !e.alive || dist(e, target) > 60) continue;
         if (r.next() < hitChance(so, u, e) * 0.8) hurtEnemy(so, u, e, dmg * 0.5);
@@ -482,7 +558,7 @@ function fire(so: Sortie, u: Fighter) {
   }
   // 散弾・SMGの前衛は防弾ベストで被弾を減らす
   const vest = target.gun === 'sg' || target.gun === 'smg' ? 0.6 : 1;
-  const taken = dmg * r.range(0.85, 1.15) * vest * (target.state === 'hide' ? HIDE_TAKEN : 1) * (target.inCover && u.gun !== 'sr' ? COVER_TAKEN : 1);
+  const taken = dmg * r.range(0.85, 1.15) * vest * (target.state === 'hide' ? HIDE_TAKEN : 1) * (target.inCover && gid !== 'sr' ? COVER_TAKEN : 1);
   target.hp -= taken;
   target.dmgTaken += taken;
   if (target.hp <= 0) {
@@ -587,7 +663,7 @@ export function step(so: Sortie, dt = DT) {
     if (engaged) {
       // 武器ごとに取りたい距離まで出る／下がる（散弾・SMGは前へ、狙撃・機関銃は後ろ）
       const front = Math.min(...so.enemies.filter((e) => e.alive && e.awake).map((e) => e.x));
-      hx = Math.max(so.squadX - 140, Math.min(so.squadX + 260, front - GUNS[a.gun].pref));
+      hx = Math.max(so.squadX - 140, Math.min(so.squadX + 260, front - GUNS[gunOf(a)].pref));
     }
     let tx = hx;
     let ty = avoidProps(so, hx, LANES[i]);
@@ -722,7 +798,7 @@ export function applySortie(prev: GameState, so: Sortie, m: Mission | undefined,
     gained[k] = (gained[k] ?? 0) + v;
     s.resources[k] = (s.resources[k] ?? 0) + v;
   };
-  s.resources.ammo = Math.max(0, s.resources.ammo - so.ammoTaken) + Math.floor(so.ammo);
+  s.resources.ammo = Math.max(0, s.resources.ammo - so.ammoTaken - so.pistolTaken) + Math.floor(so.ammo) + Math.floor(so.pistol);
   s.resources.medkit = Math.max(0, (s.resources.medkit ?? 0) - so.medkitsTaken) + so.medkits;
   add('funds', so.kills * (4 + so.stars * 2));
   if (result === 'success' && m) {
@@ -774,7 +850,7 @@ export function applySortie(prev: GameState, so: Sortie, m: Mission | undefined,
   const head = result === 'success' ? '任務成功' : result === 'fail' ? '任務失敗' : '撤退';
   s.noticeSeq += 1;
   s.notices = [...s.notices, { id: s.noticeSeq, at: now, text: `${head}：${so.title}（撃破 ${so.kills}${dead.length ? `・戦死 ${dead.join('・')}` : ''}）` }].slice(-20);
-  return { state: s, summary: { result, title: so.title, gained, dead, injured, recruits, ammoUsed: so.ammoTaken - Math.floor(so.ammo), medkitsUsed: so.medkitsTaken - so.medkits, kills: so.kills, members } };
+  return { state: s, summary: { result, title: so.title, gained, dead, injured, recruits, ammoUsed: so.ammoTaken + so.pistolTaken - Math.floor(so.ammo) - Math.floor(so.pistol), medkitsUsed: so.medkitsTaken - so.medkits, kills: so.kills, members } };
 }
 
 /** 任務に出せる傭兵 */

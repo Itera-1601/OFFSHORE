@@ -20,8 +20,8 @@ import { mercCapacity, busyMercs, hqUpgradeTarget, startHqBuild } from './core/g
 import { suggestGun, soldierOf, type GunId } from './core/ops/gear';
 
 import {
-  DT, applySortie, candidates, createSortie, defaultLoad, loadBlocker, heal, rescue, retreat as retreatSortie, step, toggleHide,
-  type Load, type Sortie, type SortieSummary, type SquadChoice,
+  DT, applySortie, candidates, createSortie, defaultLoad, loadBlocker, heal, setFireMode, switchWeapon, rescue, retreat as retreatSortie, step, toggleHide,
+  type FireMode, type Load, type Sortie, type SortieSummary, type SquadChoice,
 } from './core/ops/sortie';
 import { playEvents } from './ui/sound';
 
@@ -558,7 +558,10 @@ class Store {
     const prep = this.snap.ui.opPrep;
     if (!prep) return;
     const g = this.snap.game;
-    const stock = kind === 'ammo' ? Math.floor(g.resources.ammo) : Math.floor(g.resources.medkit ?? 0);
+    // 主武器の弾と拳銃弾は、どちらも本部の弾薬から出す
+    const stock = kind === 'ammo' ? Math.floor(g.resources.ammo) - prep.load.pistol
+      : kind === 'pistol' ? Math.floor(g.resources.ammo) - prep.load.ammo
+      : Math.floor(g.resources.medkit ?? 0);
     const v = Math.max(0, Math.min(stock, prep.load[kind] + delta));
     this.setUI({ opPrep: { ...prep, load: { ...prep.load, [kind]: v } } });
   }
@@ -613,6 +616,21 @@ class Store {
     const so = this.snap.so;
     if (!so) return;
     if (!rescue(so, id)) this.toast('助けに行ける仲間がいない', true);
+    this.bump();
+  }
+
+  soSwitch() {
+    const so = this.snap.so;
+    const id = this.snap.ui.opSel;
+    if (!so || id === null) return;
+    if (!switchWeapon(so, id)) this.toast('持ち替えられない', true);
+    this.bump();
+  }
+
+  soFireMode(mode: FireMode) {
+    const so = this.snap.so;
+    if (!so) return;
+    setFireMode(so, mode);
     this.bump();
   }
 

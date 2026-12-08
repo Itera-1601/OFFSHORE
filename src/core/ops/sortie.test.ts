@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createInitialState } from '../game';
 import type { Mission } from '../missions';
 import { rankOf, soldierOf } from './gear';
-import { DOWN_SEC, applySortie, carryCap, defaultLoad, loadBlocker, loadWeight, createSortie, heal, rescue, retreat, runSortie, step, toggleHide } from './sortie';
+import { DOWN_SEC, setFireMode, switchWeapon, applySortie, carryCap, defaultLoad, loadBlocker, loadWeight, createSortie, heal, rescue, retreat, runSortie, step, toggleHide } from './sortie';
 
 const mission = (seed: number, stars = 1): Mission => ({
   id: 99, kind: 'assault', title: 'テスト任務', client: 'x', stars, enemies: [], wave2: [], rewards: { funds: 300 },
@@ -23,13 +23,13 @@ describe('横スクロールの任務', () => {
     const ld = defaultLoad(g, 4);
     expect(loadWeight(ld.ammo, ld.medkits)).toBeLessThanOrEqual(carryCap(4));
     expect(loadBlocker(g, 4, ld)).toBeNull();
-    expect(loadBlocker(g, 1, { ammo: 30, medkits: 2 })).toBe('運べる量を超えている');
-    expect(loadBlocker(g, 4, { ammo: 10, medkits: 99 })).toBe('本部の救急キットが足りない');
+    expect(loadBlocker(g, 1, { ammo: 30, pistol: 0, medkits: 2 })).toBe('運べる量を超えている');
+    expect(loadBlocker(g, 4, { ammo: 10, pistol: 0, medkits: 99 })).toBe('本部の救急キットが足りない');
   });
 
   it('使わなかった弾薬とキットは本部に戻る', () => {
     const { g, m } = setup();
-    const so = createSortie(g, m, g.mercs.slice(0, 4).map((x) => ({ mercId: x.id, gun: 'ar' as const })), { ammo: 50, medkits: 2 });
+    const so = createSortie(g, m, g.mercs.slice(0, 4).map((x) => ({ mercId: x.id, gun: 'ar' as const })), { ammo: 50, pistol: 10, medkits: 2 });
     retreat(so);
     const { state } = applySortie(g, so, m, Date.now(), 99);
     expect(state.resources.ammo).toBe(g.resources.ammo);
@@ -48,6 +48,17 @@ describe('横スクロールの任務', () => {
     runSortie(so, 900, (o) => o.allies.forEach((x) => x.state === 'down' && rescue(o, x.id)));
     expect(so.kills).toBeGreaterThan(20);
     expect(so.outcome).toBe('win');
+  });
+
+  it('節約射撃は弾の減りが少なく、全力射撃は多い', () => {
+    const used = (mode: 'save' | 'normal' | 'full') => {
+      const { so } = setup(9, 3);
+      setFireMode(so, mode);
+      for (let i = 0; i < 900; i++) step(so);
+      return so.ammoTaken - so.ammo;
+    };
+    expect(used('save')).toBeLessThan(used('normal'));
+    expect(used('full')).toBeGreaterThan(used('normal'));
   });
 
   it('隠れると受けるダメージが減る', () => {
@@ -93,6 +104,22 @@ describe('横スクロールの任務', () => {
     const { state, summary } = applySortie(g, so, m, Date.now(), 99);
     expect(summary.result).toBe('retreat');
     expect(state.missions.length).toBe(1);
+  });
+
+  it('主武器の弾が切れると拳銃に持ち替え、拳銃弾を使う', () => {
+    const { g, m } = setup();
+    const so = createSortie(g, m, g.mercs.slice(0, 4).map((x) => ({ mercId: x.id, gun: 'ar' as const })), { ammo: 1, pistol: 10, medkits: 0 });
+    runSortie(so, 120);
+    expect(so.allies.some((a) => a.sidearm)).toBe(true);
+    expect(so.pistol).toBeLessThan(10);
+  });
+
+  it('戦闘中に持ち替えられる', () => {
+    const { so } = setup();
+    expect(switchWeapon(so, 1)).toBe(true);
+    expect(so.allies[0].sidearm).toBe(true);
+    expect(switchWeapon(so, 1)).toBe(true);
+    expect(so.allies[0].sidearm).toBe(false);
   });
 
   it('ランクは戦闘力で D〜S に分かれる', () => {

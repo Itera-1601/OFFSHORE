@@ -200,3 +200,16 @@
 .ops .bossbar .gb > span { height: 10px; }
 
 .ops .clip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.ops .firemode { display: flex; gap: 4px; flex: 0 0 auto; }
+.ops .firemode button { flex: 1; min-height: 40px; font-size: 15px; background: #122233; border: 2px solid #3d5a78; color: #cfd9e3; }
+.ops .firemode button.on { border-color: #f2b33d; color: #0b1622; background: #f2b33d; }
+.ops .firemode button.on.save { background: #4fd1c5; border-color: #4fd1c5; }
+.ops .firemode button.on.full { background: #ff6b5b; border-color: #ff6b5b; }
+.ops .act { font-size: 18px; }
+
+.ops .acts { width: 320px; }
+.ops .actrow { flex: 1; display: flex; gap: 6px; min-height: 0; }
+.ops .actrow .act { flex: 1; font-size: 18px; padding: 0 2px; }
+.ops .gauge.small { width: 120px; }
+.ops .btn.step { min-width: 44px; padding: 0 4px; font-size: 14px; }

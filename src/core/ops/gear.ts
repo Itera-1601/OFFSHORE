@@ -27,8 +27,8 @@ export interface Gun {
 }
 
 export const GUNS: Record<GunId, Gun> = {
-  hg: { id: 'hg', name: 'ハンドガン', short: '拳銃', range: [0.75, 0.35, 0.15], dmg: 10, rof: 1.4, coverDmg: 1, speed: 1.15, ammo: 0.02, mag: 12, reload: 1.2, pref: 200,
-    desc: '軽くて足が速い。弾をほとんど使わない。威力は低い' },
+  hg: { id: 'hg', name: 'ハンドガン', short: '拳銃', range: [0.75, 0.35, 0.15], dmg: 10, rof: 1.4, coverDmg: 1, speed: 1.15, ammo: 0.04, mag: 12, reload: 1.2, pref: 200,
+    desc: '威力は低いが、軽い拳銃弾を使い減りも少ない。全員が予備として持つ' },
   smg: { id: 'smg', name: 'サブマシンガン', short: 'SMG', range: [0.8, 0.5, 0.12], dmg: 7, rof: 3.5, coverDmg: 1, speed: 1.1, ammo: 0.05, mag: 30, reload: 2, pref: 190,
     desc: '前に出て近くの敵を連射で倒す。防弾ベストで被弾が少ない。遠くには当たらない' },
   sg: { id: 'sg', name: 'ショットガン', short: '散弾', range: [0.9, 0.3, 0.08], dmg: 26, rof: 0.8, coverDmg: 3, speed: 1, ammo: 0.08, mag: 6, reload: 3, pref: 140,
