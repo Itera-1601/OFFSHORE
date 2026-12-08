@@ -1,14 +1,14 @@
 import { isActive, unitLabel, type BUnit } from '../core/battle';
 import {
-  MIN_SORTIE_HP, analysisRequired, crewFor, hasBlueprint, intelBonus, levelOf, productionBlocker, productionTime,
+  LAB_LV_FOR_FRAGMENTS, MIN_SORTIE_HP, analysisRequired, crewFor, hasBlueprint, intelBonus, levelOf, productionBlocker, productionTime,
   reconBlocker, researchRate, sortieBlocker, sortieCost, squadLimit,
 } from '../core/game';
 import { TRUST_NAME, trustTier } from '../core/people';
 import {
-  AMMO, BRANCH_NAME, GENERATIONS, TYPES, WEAPON, WEAPONS, powerOf, statsOf, totalShots, type AmmoKind, type Branch,
+  AMMO, BRANCH_NAME, FRAGMENTS_REQUIRED, GENERATIONS, TYPES, WEAPON, WEAPONS, powerOf, statsOf, totalShots, type AmmoKind, type Branch,
 } from '../core/military';
 import {
-  MISSION_KIND_DESC, MISSION_KIND_NAME, RECON_FUEL, allEnemies, enemyBranches, enemyPower, reconChance, type Mission,
+  MISSION_KIND_DESC, MISSION_KIND_NAME, RECON_FUEL, T5_IDS, allEnemies, enemyBranches, enemyPower, reconChance, type Mission,
 } from '../core/missions';
 import type { GameState, OwnedUnit, Resources } from '../core/types';
 import { store, useStore, type Snapshot } from '../store';
@@ -98,6 +98,7 @@ export function MissionsView({ snap }: { snap: Snapshot }) {
               <b>{m.title}</b>
               <small>依頼主：{m.client}</small>
               <Rewards r={m.rewards} />
+              {m.fragment && <small className="good">設計図の断片：{WEAPON[m.fragment].short}</small>}
               <small>
                 敵 {allEnemies(m).length}体・戦力 {enemyPower(m)}・残り {fmtTime(m.expiresAt - now)}
               </small>
@@ -115,6 +116,11 @@ export function MissionsView({ snap }: { snap: Snapshot }) {
             <p className="desc">{MISSION_KIND_DESC[selected.kind]}</p>
             <h2>報酬</h2>
             <Rewards r={selected.rewards} />
+            {selected.fragment && (
+              <p className="kv good">
+                設計図の断片：{WEAPON[selected.fragment].name}（{game.fragments[selected.fragment] ?? 0}/{FRAGMENTS_REQUIRED}）
+              </p>
+            )}
             {selected.kind !== 'recon' && <p className="desc">条件を満たすとボーナス：損害が少ない +20%、弾薬を節約 +10%、早く制圧 +10%</p>}
             <h2>敵</h2>
             <EnemyList m={selected} intel={intel} />
@@ -248,6 +254,14 @@ export function SquadView({ snap }: { snap: Snapshot }) {
           <dd className={game.resources.fuel < cost.fuel ? 'neg' : ''}>
             {cost.fuel} / {fmtNum(game.resources.fuel)}
           </dd>
+          {cost.rare > 0 && (
+            <>
+              <dt>希少素材</dt>
+              <dd className={game.resources.rare < cost.rare ? 'neg' : ''}>
+                {cost.rare} / {fmtNum(game.resources.rare)}
+              </dd>
+            </>
+          )}
         </dl>
         {crew.length > 0 && (
           <>
@@ -336,6 +350,29 @@ export function WeaponsView({ snap }: { snap: Snapshot }) {
                 <button type="button" className={`small${on ? ' on' : ''}`} aria-pressed={on} onClick={() => store.analyze(on ? null : id)}>
                   {on ? '研究開発班が解析中' : '研究開発班に解析させる'}
                 </button>
+              </li>
+            );
+          })}
+        </ul>
+        <h1>オーバーテク</h1>
+        <p className="desc">
+          特殊任務で設計図の断片を{FRAGMENTS_REQUIRED}つ集め、研究棟Lv{LAB_LV_FOR_FRAGMENTS}以上で解読すると設計図になる。弾は希少素材で作る。
+        </p>
+        <ul className="buildlist">
+          {T5_IDS.map((id) => {
+            const n = game.fragments[id] ?? 0;
+            const done = game.blueprints.includes(id);
+            return (
+              <li key={id}>
+                <div className="row">
+                  <b>{done || n > 0 ? WEAPON[id].name : '？？？'}</b>
+                  <small>{done ? '設計図あり' : `断片 ${n}/${FRAGMENTS_REQUIRED}`}</small>
+                </div>
+                {!done && (
+                  <div className="bar">
+                    <div style={{ width: `${(Math.min(n, FRAGMENTS_REQUIRED) / FRAGMENTS_REQUIRED) * 100}%` }} />
+                  </div>
+                )}
               </li>
             );
           })}
@@ -495,6 +532,7 @@ export function ResultModal({ game }: { game: GameState }) {
         <p className="kv">
           弾薬 -{r.ammoUsed}・燃料 -{r.fuel}（残り 弾薬 {fmtNum(game.resources.ammo)}・燃料 {fmtNum(game.resources.fuel)}）
         </p>
+        {r.fragments && r.fragments.length > 0 && <p className="kv good">設計図の断片：{r.fragments.join('、')}</p>}
         {r.captured.length > 0 && <p className="kv good">鹵獲：{r.captured.join('、')}</p>}
         {r.prisoners.length > 0 && <p className="kv good">捕虜：{r.prisoners.join('、')}（1時間で仲間になる）</p>}
         {r.wrecked.length > 0 && <p className="kv">大破（修理で戻る）：{r.wrecked.join('、')}</p>}

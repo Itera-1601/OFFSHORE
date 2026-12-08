@@ -3,7 +3,7 @@ import {
   DEFENSE_MAX_LEVEL, DEFENSE_SLOTS, FIRST_RAID_DELAY, RAID_INTERVAL, defenseCost, generateRaid, lootFor, warnLead,
 } from './defense';
 import { hexKey, neighbors, type Hex } from './hex';
-import { ANALYSIS_REQ, ARSENAL_LV_FOR_GEN, WEAPON, loadoutCost, statsOf, type Loadout } from './military';
+import { ANALYSIS_REQ, ARSENAL_LV_FOR_GEN, FRAGMENTS_REQUIRED, WEAPON, ammoSplit, statsOf, type Loadout } from './military';
 import {
   BOARD_SIZE, MISSION_REFILL_MS, RECON_FUEL, generateMission, reconChance, type Mission,
 } from './missions';
@@ -42,6 +42,7 @@ export function createInitialState(now: number): GameState {
     ...m3Defaults(now, 6),
     tutorial: { step: 0, done: false },
     ...m4Defaults(),
+    fragments: {},
   };
   s.missions = [tutorialMission(now)];
   s.missionSeq = 1;
@@ -348,6 +349,7 @@ export function defenseBlocker(s: GameState, h: Hex, slot: number, id: string): 
   if (slot < 0 || slot >= DEFENSE_SLOTS) return '砲座がない';
   if (p.defenses?.[slot]) return '設置済み';
   if (id === 'def_radar' && s.platforms.some((x) => x.defenses?.some((d) => d.id === 'def_radar'))) return 'レーダーは1つまで';
+  if (WEAPON[id].gen === 'T5' && !s.blueprints.includes(id)) return '設計図がない（特殊任務の断片）';
   if (!canAfford(s, defenseCost(id, 1))) return '資源が足りない';
   return null;
 }
@@ -391,10 +393,21 @@ export function analysisRequired(s: GameState, weaponId: string): number {
 export const hasBlueprint = (s: GameState, weaponId: string) =>
   WEAPON[weaponId].gen === 'T1' || s.blueprints.includes(weaponId);
 
+export const LAB_LV_FOR_FRAGMENTS = 3;
+
 function checkAnalysis(s: GameState, at: number) {
   if (levelOf(s, 'lab') < 1) return;
+  // T5：断片がそろい、研究棟Lv3以上なら設計図になる
+  if (levelOf(s, 'lab') >= LAB_LV_FOR_FRAGMENTS) {
+    for (const [id, n] of Object.entries(s.fragments ?? {})) {
+      if (n >= FRAGMENTS_REQUIRED && !s.blueprints.includes(id)) {
+        s.blueprints.push(id);
+        notify(s, at, `断片の解読に成功：${WEAPON[id].name} の設計図を手に入れた`);
+      }
+    }
+  }
   for (const [id, p] of Object.entries(s.analysis)) {
-    if (s.blueprints.includes(id) || WEAPON[id].gen === 'T1') continue;
+    if (s.blueprints.includes(id) || WEAPON[id].gen === 'T1' || WEAPON[id].gen === 'T5') continue;
     if (p >= analysisRequired(s, id)) {
       s.blueprints.push(id);
       if (s.analysisTarget === id) s.analysisTarget = null;
@@ -586,14 +599,17 @@ export const crewAtkMult = (m: Merc | undefined) =>
 
 export function sortieCost(s: GameState, squad: SquadPick[]) {
   let ammo = 0;
+  let rare = 0;
   let fuel = 0;
   for (const p of squad) {
     const u = s.units.find((x) => x.uid === p.uid);
     if (!u) continue;
-    ammo += loadoutCost(u.weaponId, p.loadout);
+    const c = ammoSplit(u.weaponId, p.loadout);
+    ammo += c.ammo;
+    rare += c.rare;
     fuel += statsOf(u.weaponId).fuel;
   }
-  return { ammo: Math.ceil(ammo), fuel };
+  return { ammo: Math.ceil(ammo), rare: Math.ceil(rare), fuel };
 }
 
 export function sortieBlocker(s: GameState, mission: Mission | undefined, squad: SquadPick[], now = s.lastTick): string | null {
@@ -609,6 +625,7 @@ export function sortieBlocker(s: GameState, mission: Mission | undefined, squad:
   const c = sortieCost(s, squad);
   if (s.resources.ammo < c.ammo) return `弾薬が足りない（必要 ${c.ammo}）`;
   if (s.resources.fuel < c.fuel) return `燃料が足りない（必要 ${c.fuel}）`;
+  if (s.resources.rare < c.rare) return `希少素材が足りない（必要 ${c.rare}）`;
   return null;
 }
 
@@ -625,6 +642,7 @@ export interface BattleSummary {
   prisoners: string[];
   injured: string[];
   looted?: Partial<Resources>;
+  fragments?: string[];
 }
 
 export const CAPTURE_CHANCE = 0.25;
@@ -656,6 +674,13 @@ export function applyBattle(prev: GameState, missionId: number, r: BattleReport,
     }
   }
   s.resources.ammo = Math.max(0, s.resources.ammo - r.ammoUsed);
+  s.resources.rare = Math.max(0, s.resources.rare - (r.rareUsed ?? 0));
+  // 特殊任務：設計図の断片
+  const fragments: string[] = [];
+  if (m && r.outcome === 'win' && m.fragment) {
+    s.fragments[m.fragment] = (s.fragments[m.fragment] ?? 0) + 1;
+    fragments.push(WEAPON[m.fragment].name);
+  }
   s.resources.fuel = Math.max(0, s.resources.fuel - r.fuel);
   for (const sv of r.survivors) {
     const u = s.units.find((x) => x.uid === sv.uid);
@@ -701,7 +726,7 @@ export function applyBattle(prev: GameState, missionId: number, r: BattleReport,
           s.mercs.push(p);
           prisoners.push(p.name);
         }
-      } else if (cr.next() < capChance) {
+      } else if (WEAPON[id].gen !== 'T5' && cr.next() < capChance) {
         s.unitSeq += 1;
         s.units.push({ uid: s.unitSeq, weaponId: id, hp: 0.2 });
         if (WEAPON[id].gen !== 'T1') {
@@ -732,6 +757,7 @@ export function applyBattle(prev: GameState, missionId: number, r: BattleReport,
     captured,
     prisoners,
     injured,
+    fragments,
   };
   return { state: s, summary };
 }

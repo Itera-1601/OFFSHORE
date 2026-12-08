@@ -390,3 +390,5 @@ small.low, .low { color: #ff8f7a; font-size: calc(10.5px * var(--u)); }
 .slot b { font-weight: 400; }
 .slot summary { cursor: pointer; font-size: calc(11.5px * var(--u)); color: var(--accent); min-height: calc(22px * var(--u)); display: flex; align-items: center; }
 .slot[open] summary { margin-bottom: calc(4px * var(--u)); }
+
+.badge.k-special { background: #9b6bd6; color: #fff; }

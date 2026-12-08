@@ -8,7 +8,7 @@ import {
   type BattleSummary, type Result, type SquadPick,
 } from './core/game';
 import type { Hex } from './core/hex';
-import { TYPES, WEAPON, autoLoadout, loadoutCost, powerOf, statsOf, totalShots, type AmmoKind, type Loadout } from './core/military';
+import { TYPES, WEAPON, ammoSplit, autoLoadout, powerOf, statsOf, totalShots, type AmmoKind, type Loadout } from './core/military';
 import { enemyBranches, type Mission } from './core/missions';
 import { clearSave, hasSave, loadGame, saveGame } from './core/save';
 import { TUTORIAL } from './ui/tutorial';
@@ -332,16 +332,21 @@ class Store {
       .sort((a, b) => powerOf(b.weaponId, b.hp) - powerOf(a.weaponId, a.hp))
       .slice(0, crew.length);
     let ammo = g.resources.ammo * 0.6; // 4割は防衛設備のために残す
+    let rare = g.resources.rare;
     const picks: SquadPick[] = [];
     const entries: SquadEntry[] = [];
     units.forEach((u, i) => {
       let loadout: Loadout = g.lastLoadouts[u.uid] ?? autoLoadout(u.weaponId, raid ? enemyBranches(raid) : null);
-      const cost = loadoutCost(u.weaponId, loadout);
-      if (cost > ammo) {
-        const f = Math.max(0, ammo / cost);
+      const c = ammoSplit(u.weaponId, loadout);
+      const cost = c.ammo + c.rare;
+      const stock = c.rare > 0 ? rare : ammo;
+      if (cost > stock) {
+        const f = Math.max(0, stock / cost);
         loadout = Object.fromEntries(Object.entries(loadout).map(([k, v]) => [k, Math.floor((v ?? 0) * f)]));
       }
-      ammo -= loadoutCost(u.weaponId, loadout);
+      const paid = ammoSplit(u.weaponId, loadout);
+      ammo -= paid.ammo;
+      rare -= paid.rare;
       picks.push({ uid: u.uid, loadout });
       entries.push({ uid: u.uid, weaponId: u.weaponId, hp: u.hp, loadout, atkMult: crewAtkMult(crew[i]) });
     });

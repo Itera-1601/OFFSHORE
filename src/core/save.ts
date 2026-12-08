@@ -22,6 +22,7 @@ export function loadGame(now: number): GameState {
           // チュートリアル導入前のセーブは「済み」として扱う
           if (!s.tutorial) s.tutorial = { step: 0, done: true };
           if (s.raid === undefined) Object.assign(s, m4Defaults());
+          if (!s.fragments) s.fragments = {};
           return s as GameState;
         }
       }

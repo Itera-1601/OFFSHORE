@@ -3,7 +3,7 @@ import type { Resources } from './types';
 
 export type Branch = 'infantry' | 'armor' | 'air' | 'aa';
 export type AmmoKind = 'normal' | 'apfsds' | 'he' | 'at' | 'aa';
-export type Gen = 'T1' | 'T2' | 'T3' | 'T4';
+export type Gen = 'T1' | 'T2' | 'T3' | 'T4' | 'T5';
 export type Loadout = Partial<Record<AmmoKind, number>>;
 
 export interface UnitTypeDef {
@@ -21,6 +21,8 @@ export interface UnitTypeDef {
   fuel: number;
   w: number;
   h: number;
+  rare?: boolean; // 弾が希少素材製（T5）
+  stealth?: boolean; // 狙われにくい
 }
 
 export interface WeaponDef {
@@ -43,6 +45,7 @@ export const TYPES = data.types as Record<string, UnitTypeDef>;
 export const WEAPONS = data.weapons as WeaponDef[];
 export const ANALYSIS_REQ = data.analysis as Record<Gen, number>;
 export const ARSENAL_LV_FOR_GEN = data.arsenalLevelForGen as Record<Gen, number>;
+export const FRAGMENTS_REQUIRED = (data as unknown as { fragmentsRequired: number }).fragmentsRequired;
 export interface DefenseDef extends WeaponDef {
   desc: string;
 }
@@ -61,6 +64,8 @@ export interface Stats {
   branch: Branch;
   kinds: AmmoKind[];
   fuel: number;
+  rare: boolean;
+  stealth: boolean;
 }
 
 /** 兵器のステータス ＝ 種類の基準値 × 世代倍率 */
@@ -79,7 +84,15 @@ export function statsOf(weaponId: string): Stats {
     branch: t.branch,
     kinds: t.kinds,
     fuel: t.fuel,
+    rare: !!t.rare,
+    stealth: !!t.stealth,
   };
+}
+
+/** 弾の代金：通常は弾薬、T5 は希少素材 */
+export function ammoSplit(weaponId: string, l: Loadout): { ammo: number; rare: number } {
+  const c = loadoutCost(weaponId, l);
+  return statsOf(weaponId).rare ? { ammo: 0, rare: c } : { ammo: c, rare: 0 };
 }
 
 /** 戦力の目安（1秒あたりの火力 × 耐久の平方根） */

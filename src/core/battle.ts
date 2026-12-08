@@ -28,6 +28,8 @@ export interface BUnit {
   spawnAt: number;
   convoy?: boolean;
   structure?: boolean; // 防衛設備
+  stealth?: boolean;
+  rare?: boolean;
 }
 
 export interface ShotFx {
@@ -80,6 +82,8 @@ function makeUnit(side: 'ally' | 'enemy', weaponId: string, x: number, y: number
     loaded: { ...loadout },
     ammo: { ...loadout },
     spawnAt,
+    stealth: s.stealth,
+    rare: s.rare,
   };
 }
 
@@ -134,7 +138,7 @@ function pickTarget(b: Battle, u: BUnit): BUnit | null {
   for (const o of b.units) {
     if (o.side === u.side || !isActive(b, o)) continue;
     // 相性が良い相手ほど近く感じる
-    const mult = COUNTER[u.branch][o.branch] * (o.convoy ? 1.3 : 1);
+    const mult = (COUNTER[u.branch][o.branch] * (o.convoy ? 1.3 : 1)) / (o.stealth ? 3 : 1);
     const score = dist(u, o) / mult;
     if (score < bestScore) {
       bestScore = score;
@@ -214,6 +218,7 @@ export interface BattleReport {
   enemiesDestroyed: string[];
   ammoUsed: number; // 弾薬ポイント
   ammoLoaded: number;
+  rareUsed?: number; // T5 の弾（希少素材）
   fuel: number;
 }
 
@@ -222,11 +227,17 @@ export function report(b: Battle): BattleReport {
   let used = 0;
   let loaded = 0;
   let fuel = 0;
+  let rareUsed = 0;
   for (const u of allies) {
     const s = statsOf(u.weaponId!);
     for (const [k, n] of Object.entries(u.loaded) as [AmmoKind, number][]) {
+      const spent = (n - (u.ammo[k] ?? 0)) * s.costPerShot;
+      if (s.rare) {
+        rareUsed += spent;
+        continue;
+      }
       loaded += n * s.costPerShot;
-      used += (n - (u.ammo[k] ?? 0)) * s.costPerShot;
+      used += spent;
     }
     fuel += s.fuel;
   }
@@ -245,6 +256,7 @@ export function report(b: Battle): BattleReport {
     enemiesDestroyed: b.units.filter((u) => u.side === 'enemy' && u.hp <= 0).map((u) => u.weaponId!),
     ammoUsed: Math.ceil(used),
     ammoLoaded: Math.ceil(loaded),
+    rareUsed: Math.ceil(rareUsed),
     fuel,
   };
 }

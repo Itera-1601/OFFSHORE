@@ -31,7 +31,7 @@ export function TitleScreen() {
           </button>
           {confirm && <p className="reason">セーブデータは元に戻せません。</p>}
         </div>
-        <p className="ver">ベータ版 M4・自動セーブ</p>
+        <p className="ver">ベータ版 M5・自動セーブ</p>
       </div>
     </div>
   );

@@ -1,7 +1,7 @@
 import { createBattle, type Battle, type BUnit, type SquadEntry } from './battle';
 import { hexToPixel } from './hex';
-import { DEFENSE, fullLoadout, loadoutCost, powerOf, type Loadout } from './military';
-import { T1_POOL, T2_POOL, T2_SHARE, type Mission } from './missions';
+import { DEFENSE, ammoSplit, fullLoadout, loadoutCost, powerOf, type Loadout } from './military';
+import { pickEnemy, type Mission } from './missions';
 import { rng } from './rng';
 import type { GameState, Resources } from './types';
 
@@ -39,7 +39,7 @@ export function generateRaid(seed: number, now: number, at: number, hqLv: number
   const stars = Math.max(1, Math.min(5, hqLv));
   const count = 2 + stars;
   const units: string[] = [];
-  for (let i = 0; i < count; i++) units.push(r.next() < T2_SHARE[stars] ? r.pick(T2_POOL) : r.pick(T1_POOL));
+  for (let i = 0; i < count; i++) units.push(pickEnemy(r, stars));
   units.sort((a, b) => powerOf(b) - powerOf(a));
   const base = Math.round((200 * Math.pow(stars, 1.4)) / 10) * 10;
   return {
@@ -87,7 +87,7 @@ export function createDefense(raid: Mission, setup: DefenseSetup): Battle {
   const b = createBattle({ ...raid, kind: 'escort' }, setup.garrison);
   b.mission = raid;
   b.defense = true;
-  let ammo = setup.ammoAvailable - setup.garrison.reduce((s, g) => s + loadoutCost(g.weaponId, g.loadout), 0);
+  let ammo = setup.ammoAvailable - setup.garrison.reduce((s, g) => s + ammoSplit(g.weaponId, g.loadout).ammo, 0);
 
   const units: BUnit[] = [];
   let nextId = Math.max(...b.units.map((u) => u.id)) + 1;

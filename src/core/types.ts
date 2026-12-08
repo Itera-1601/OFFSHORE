@@ -103,6 +103,8 @@ export interface GameState {
   raid: Mission | null; // 次の襲撃（kind = 'defense'、expiresAt が到達時刻）
   nextRaidAt: number; // 0 = まだ予定なし
   raidsSurvived: number;
+  // M5
+  fragments: Record<string, number>; // T5 設計図の断片
 }
 
 export const emptyResources = (): Resources => ({
