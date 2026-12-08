@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { createInitialState } from '../game';
 import type { Mission } from '../missions';
 import { soldierOf } from './gear';
-import { applyOperation, createOperation, endBattle, movesFrom, moveTo, retreatOp } from './operation';
-import { allies, createSkirmish, issueAim, issueOrder, runSkirmish, step, type SkirmishSetup } from './skirmish';
+import { OP_MAX_AMMO, applyOperation, createOperation, endBattle, movesFrom, moveTo, retreatOp } from './operation';
+import { BLEED_SEC, allies, coverFor, createSkirmish, issueAim, issueMove, issueOrder, runSkirmish, step, type SkirmishSetup } from './skirmish';
 
 const setup = (seed: number, enemies = 3): SkirmishSetup => ({
   seed,
@@ -77,6 +77,45 @@ describe('戦闘（隊員への命令）', () => {
   });
 });
 
+describe('戦闘（新しい仕組み）', () => {
+  it('地面をタップした場所へ移動する', () => {
+    const sk = createSkirmish(setup(4));
+    const u = allies(sk)[0];
+    expect(issueMove(sk, [u.id], 300, 200)).toBe(true);
+    for (let i = 0; i < 120; i++) step(sk);
+    expect(Math.hypot(u.x - 300, u.y - 200)).toBeLessThan(70);
+  });
+
+  it('弾倉が空になるとリロードする', () => {
+    const sk = createSkirmish(setup(6));
+    const u = allies(sk)[0];
+    u.mag = 0;
+    u.cool = 0;
+    sk.units.filter((x) => x.side === 'enemy').forEach((e) => { e.x = 300; e.y = u.y; });
+    step(sk);
+    expect(u.reloadUntil).toBeGreaterThan(sk.t);
+  });
+
+  it('倒れた隊員は時間が経つと重体になり、手当てで起き上がる', () => {
+    const sk = createSkirmish(setup(7));
+    const [a, b] = allies(sk);
+    a.downed = true; a.hp = 0; a.bleedUntil = sk.t + BLEED_SEC;
+    b.downed = true; b.hp = 0; b.bleedUntil = sk.t + 1;
+    expect(issueOrder(sk, [a.id], 'medkit')).toBe(true);
+    for (let i = 0; i < 20; i++) step(sk);
+    expect(a.downed).toBe(false);
+    expect(b.critical).toBe(true);
+  });
+
+  it('遮蔽物は正面からの弾しか防がない', () => {
+    const sk = createSkirmish(setup(8));
+    const u = allies(sk)[0];
+    sk.covers = [{ id: 99, kind: 'sandbag', x: u.x + 6, y: u.y - 12, w: 30, h: 24, hp: 100, maxHp: 100, warned: false }];
+    expect(coverFor(sk, u, { x: u.x + 400, y: u.y })).not.toBeNull();
+    expect(coverFor(sk, u, { x: u.x, y: u.y + 300 })).toBeNull();
+  });
+});
+
 describe('作戦マップ', () => {
   it('道を選んで進み、成功すれば報酬が入る', () => {
     const s = createInitialState(Date.now());
@@ -85,7 +124,7 @@ describe('作戦マップ', () => {
     s.missions = [m];
     const picks = s.mercs.slice(0, 3).map((x) => ({ mercId: x.id, gun: 'ar' as const }));
     const op = createOperation(s, m, picks, 0);
-    expect(op.ammo).toBe(60);
+    expect(op.ammo).toBe(OP_MAX_AMMO);
     let guard = 0;
     while (op.phase !== 'done' && guard++ < 30) {
       if (op.phase === 'map') {

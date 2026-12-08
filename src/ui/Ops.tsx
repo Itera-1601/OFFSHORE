@@ -1,17 +1,19 @@
 import './ops.css';
+import { useState } from 'react';
 import { busyMercs } from '../core/game';
 import { trustTier, TRUST_NAME } from '../core/people';
-import { BAND_MID, BAND_NEAR, GUNS, GUN_IDS, TRAIT_DESC, TRAIT_NAME, cpPeriodOf, mark, soldierOf } from '../core/ops/gear';
+import { BAND_MID, BAND_NEAR, GUNS, GUN_IDS, TRAIT_DESC, TRAIT_NAME, battleStats, cpPeriodOf, lagOf, mark, soldierOf, type GunId } from '../core/ops/gear';
 import {
   ALERT_MAX, COND_DESC, COND_NAME, MAP_W, NODE_GLYPH, NODE_NAME, OBJECTIVE_DESC, OBJECTIVE_NAME, OP_MAX_AMMO, OP_MEDKITS,
   movesFrom, objectiveOf, opCandidates, type Operation,
 } from '../core/ops/operation';
 import {
-  ABORT_COST, COVER, CP_MAX, FIELD_W, ORDER_DESC, ORDER_IDS, ORDER_NAME, captainOf, coverFor, hitChance, isActive,
-  orderBlocker, seenByCaptain, type Skirmish, type SUnit,
+  ABORT_COST, COVER, CP_MAX, FIELD_W, LAYOUT_NAME, ORDER_DESC, ORDER_IDS, ORDER_NAME, captainOf, coverFor, hitChance, isActive,
+  canSee, orderBlocker, seenByCaptain, type OrderKind, type Skirmish, type SUnit,
 } from '../core/ops/skirmish';
 import { store, type Snapshot } from '../store';
 import { resName } from './format';
+import { isMuted, setMuted } from './sound';
 
 export function OpsScreen({ snap }: { snap: Snapshot }) {
   const { ui, op, sk } = snap;
@@ -111,8 +113,16 @@ function Prep({ snap }: { snap: Snapshot }) {
                     ))}
                   </div>
                   <span className="sub">
-                    {g.name}：近{mark(g.range[0])} 中{mark(g.range[1])} 遠{mark(g.range[2])}　{g.desc}
+                    {g.name}：近{mark(g.range[0])} 中{mark(g.range[1])} 遠{mark(g.range[2])}・弾倉{g.mag}・リロード{g.reload}秒　{g.desc}
                   </span>
+                  {(() => {
+                    const bs = battleStats(st.power, st.traits, p.gun);
+                    return (
+                      <span className="good" style={{ fontSize: 11 }}>
+                        HP {bs.hp}・命中×{bs.acc.toFixed(2)}・速さ {bs.speed}・反応 {lagOf(st.power, st.traits, merc.trust, i === 0)}秒・視界 {bs.sight}
+                      </span>
+                    );
+                  })()}
                 </div>
               );
             })}
@@ -275,10 +285,23 @@ function OpMap({ op, snap }: { op: Operation; snap: Snapshot }) {
 
 const COVER_COLOR: Record<string, [string, string]> = {
   crate: ['#4a3b2e', '#6b5640'],
+  barrel: ['#3e4a3a', '#5e7058'],
   sandbag: ['#4a4632', '#6b6546'],
   container: ['#2e3e4a', '#46606e'],
   wall: ['#3a3f46', '#5a6068'],
 };
+
+/** 武器ごとの弾の見た目 */
+const FX: Record<GunId, { color: string; width: number; life: number; dash?: string; pellets?: number }> = {
+  hg: { color: '#ffe9a8', width: 1, life: 0.3 },
+  smg: { color: '#ffd84a', width: 1, life: 0.25, dash: '4 6' },
+  sg: { color: '#ffb36b', width: 1.5, life: 0.35, pellets: 4 },
+  ar: { color: '#ffe066', width: 1.5, life: 0.3 },
+  mg: { color: '#ff9a3c', width: 2.5, life: 0.25, dash: '8 5' },
+  sr: { color: '#ffffff', width: 2, life: 0.6 },
+};
+
+const PEND_NAME = (k: string) => (k === 'aim' ? '狙え' : k === 'move' ? '移動' : ORDER_NAME[k as OrderKind]);
 
 function shadowPolys(sk: Skirmish, cap: SUnit | null) {
   if (!cap) return [];
@@ -295,6 +318,47 @@ function shadowPolys(sk: Skirmish, cap: SUnit | null) {
     });
 }
 
+function Line({ x1, y1, x2, y2, style }: { x1: number; y1: number; x2: number; y2: number; style: React.CSSProperties }) {
+  const dx = x2 - x1, dy = y2 - y1;
+  return (
+    <div style={{ position: 'absolute', left: x1, top: y1, width: Math.hypot(dx, dy), height: 0, transformOrigin: '0 0',
+      transform: `rotate(${Math.atan2(dy, dx)}rad)`, pointerEvents: 'none', ...style }} />
+  );
+}
+
+function ShotLayer({ sk }: { sk: Skirmish }) {
+  return (
+    <>
+      {sk.fx.map((f) => {
+        const st = FX[f.gun];
+        const age = sk.t - f.t;
+        if (age > st.life) return null;
+        const op = 1 - age / st.life;
+        const n = st.pellets ?? 1;
+        const lines = [];
+        for (let i = 0; i < n; i++) {
+          const spread = n > 1 ? (i - (n - 1) / 2) * 10 : 0;
+          lines.push(
+            <Line key={i} x1={f.x1} y1={f.y1} x2={f.x2 + spread * 0.4} y2={f.y2 + spread}
+              style={{ borderTop: `${st.width}px ${st.dash ? 'dashed' : 'solid'} ${f.side === 'ally' ? st.color : '#ff7a6b'}`, opacity: op }} />,
+          );
+        }
+        return (
+          <div key={f.id}>
+            {lines}
+            <div style={{ position: 'absolute', left: f.x1 - 4, top: f.y1 - 4, width: 8, height: 8, borderRadius: '50%',
+              background: st.color, opacity: op * 0.8, pointerEvents: 'none' }} />
+            {f.hit && (
+              <div style={{ position: 'absolute', left: f.x2 - 5, top: f.y2 - 5, width: 10, height: 10, borderRadius: '50%',
+                background: '#ff4b3a', opacity: op, pointerEvents: 'none' }} />
+            )}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
 function Battle({ op, sk, snap }: { op: Operation; sk: Skirmish; snap: Snapshot }) {
   const ui = snap.ui;
   const node = op.nodes.find((n) => n.id === op.fightNode);
@@ -309,32 +373,51 @@ function Battle({ op, sk, snap }: { op: Operation; sk: Skirmish; snap: Snapshot 
   const aimedIds = new Set(al.filter((u) => isActive(u) && u.aim && u.aimUntil > sk.t && u.aim.kind === 'unit').map((u) => (u.aim as { id: number }).id));
   const fogR = cap ? cap.sight : 0;
   const bandsFor = selUnit && isActive(selUnit) ? selUnit : null;
+  const slow = sk.slowUntil > sk.t && ui.speed > 0.25;
+  const [muted, setMutedState] = useState(isMuted());
+  const onField = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (ids.length === 0 || sk.outcome) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const k = 904 / rect.width;
+    store.skMove((e.clientX - rect.left) * k - 2, (e.clientY - rect.top) * k - 2);
+  };
   return (
     <>
       <div className="opbar">
         <div className="grow">
-          <span className="sub">{op.title} ／ {sk.night ? '夜間（命中・視界↓）' : '昼'}</span>
-          <h1>{node?.label ?? '戦闘'}：戦闘中　{Math.floor(sk.t / 60)}:{String(Math.floor(sk.t % 60)).padStart(2, '0')}</h1>
+          <span className="sub">{op.title} ／ {LAYOUT_NAME[sk.layout]} ／ {sk.night ? '夜間（命中・視界↓）' : '昼'}</span>
+          <h1>
+            {node?.label ?? '戦闘'}：戦闘中　{Math.floor(sk.t / 60)}:{String(Math.floor(sk.t % 60)).padStart(2, '0')}
+            {slow && <span className="bad" style={{ fontSize: 12 }}>　危険！ スロー中</span>}
+          </h1>
         </div>
         <span className="sub">警戒度</span>
         <Alert v={op.alert} />
-        {[0.5, 1, 2].map((v) => (
-          <button key={v} type="button" className={`btn${ui.speed === v ? ' on' : ''}`} style={{ minHeight: 32, padding: '0 8px' }} onClick={() => store.setSpeed(v)}>
+        {[0.25, 0.5, 1, 2].map((v) => (
+          <button key={v} type="button" className={`btn${ui.speed === v ? ' on' : ''}`} style={{ minHeight: 32, padding: '0 6px' }} onClick={() => store.setSpeed(v)}>
             ×{v}
           </button>
         ))}
+        <button type="button" className="btn" style={{ minHeight: 32, padding: '0 6px' }} onClick={() => { setMuted(!muted); setMutedState(!muted); }}>
+          音 {muted ? 'OFF' : 'ON'}
+        </button>
         <button type="button" className="btn" style={{ minHeight: 32 }} disabled={sk.cp < ABORT_COST || !!sk.outcome} onClick={() => store.skAbort()}>
           離脱（●{ABORT_COST}）
         </button>
       </div>
 
-      <div className="field">
+      <div className="field" onClick={onField} style={{ cursor: ids.length ? 'crosshair' : undefined }}>
+        {sk.zones.map((z, i) => (
+          <div key={i} className={`zone ${z.kind}`} style={{ left: z.x, top: z.y, width: z.w, height: z.h }}>
+            {z.kind === 'water' && <span className="sub">浅瀬</span>}
+          </div>
+        ))}
         {bandsFor && [0, 1, 2].map((i) => {
           const x0 = bandsFor.x + [0, BAND_NEAR, BAND_MID][i];
           const x1 = i < 2 ? bandsFor.x + [BAND_NEAR, BAND_MID][i] : FIELD_W;
           if (x0 >= FIELD_W) return null;
           return (
-            <div key={i} style={{ position: 'absolute', top: 0, height: 250, left: x0, width: Math.max(0, Math.min(x1, FIELD_W) - x0),
+            <div key={i} style={{ position: 'absolute', top: 0, height: 250, left: x0, width: Math.max(0, Math.min(x1, FIELD_W) - x0), pointerEvents: 'none',
               background: ['rgba(79,209,197,.07)', 'rgba(242,179,61,.06)', 'rgba(255,107,91,.05)'][i], borderLeft: '1px dashed #3d5a78' }}>
               <span className="sub" style={{ position: 'absolute', left: 4, bottom: 3 }}>
                 {['近', '中', '遠'][i]} {mark(GUNS[bandsFor.gun].range[i])}
@@ -350,8 +433,8 @@ function Battle({ op, sk, snap }: { op: Operation; sk: Skirmish; snap: Snapshot 
           return (
             <div key={c.id} className="cover" style={{ left: c.x, top: c.y, width: c.w }}>
               <div className="cb" style={{ height: c.h, background: broken ? 'transparent' : bg, borderColor: broken ? '#3d4a56' : bd, borderStyle: broken ? 'dashed' : 'solid' }} />
-              <div className="hp" style={{ height: 3 }}><span style={{ height: 3, width: `${pct}%`, background: hc }} /></div>
-              <span className="cl" style={{ color: broken ? '#5a6672' : hc }}>{COVER[c.kind].name} {broken ? '破壊' : `${pct}%`}</span>
+              {pct < 100 && <div className="hp" style={{ height: 3 }}><span style={{ height: 3, width: `${pct}%`, background: hc }} /></div>}
+              {(broken || pct < 100 || COVER[c.kind].tall) && <span className="cl" style={{ color: broken ? '#5a6672' : hc }}>{COVER[c.kind].name}{broken ? ' 破壊' : pct < 100 ? ` ${pct}%` : ''}</span>}
             </div>
           );
         })}
@@ -360,28 +443,38 @@ function Battle({ op, sk, snap }: { op: Operation; sk: Skirmish; snap: Snapshot 
             background: `radial-gradient(circle at ${cap.x}px ${cap.y}px, transparent 0, transparent ${fogR - 30}px, rgba(4,9,16,.8) ${fogR}px)` }} />
         )}
         {shadowPolys(sk, cap).map((p) => (
-          <div key={p.id} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', background: 'rgba(4,9,16,.7)', clipPath: p.clip }} />
+          <div key={p.id} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', background: 'rgba(4,9,16,.5)', clipPath: p.clip }} />
         ))}
+        {al.filter((u) => isActive(u) && (u.dest || u.pending?.kind === 'move')).map((u) => {
+          const d = u.dest ?? (u.pending?.kind === 'move' ? { x: u.pending.x, y: u.pending.y } : null);
+          if (!d) return null;
+          return (
+            <div key={'dst' + u.id}>
+              <Line x1={u.x} y1={u.y} x2={d.x} y2={d.y} style={{ borderTop: '1px dotted #4fd1c5', opacity: 0.7 }} />
+              <div style={{ position: 'absolute', left: d.x - 5, top: d.y - 5, width: 10, height: 10, border: '2px solid #4fd1c5', boxSizing: 'border-box', pointerEvents: 'none', opacity: u.dest ? 1 : 0.5 }} />
+            </div>
+          );
+        })}
         {al.filter((u) => isActive(u) && u.aim && u.aimUntil > sk.t).map((u) => {
           const a = u.aim!;
           const t = a.kind === 'unit' ? sk.units.find((x) => x.id === a.id) : sk.markers.find((x) => x.id === a.id);
           if (!t) return null;
-          const dx = t.x - u.x, dy = t.y - u.y;
-          return (
-            <div key={'aim' + u.id} style={{ position: 'absolute', left: u.x, top: u.y, width: Math.hypot(dx, dy), height: 0, borderTop: '1px dashed #f2b33d',
-              transformOrigin: '0 0', transform: `rotate(${Math.atan2(dy, dx)}rad)`, opacity: 0.8, pointerEvents: 'none' }} />
-          );
+          return <Line key={'aim' + u.id} x1={u.x} y1={u.y} x2={t.x} y2={t.y} style={{ borderTop: '1px dashed #f2b33d', opacity: 0.5 }} />;
         })}
+        <ShotLayer sk={sk} />
         {al.map((u) => {
           const on = isAll || ui.opSel === u.id;
-          const pend = u.pending ? (u.pending.kind === 'aim' ? '狙え' : ORDER_NAME[u.pending.kind]) : '';
+          const reloading = isActive(u) && u.reloadUntil > sk.t;
+          const pend = u.pending ? PEND_NAME(u.pending.kind) : '';
           const low = u.hp <= u.maxHp * 0.35;
           if (u.withdrawn) return null;
+          const bleed = u.downed ? (u.critical ? '重体' : `要手当 ${Math.ceil(u.bleedUntil - sk.t)}`) : '';
+          const tag = bleed || (pend ? `→${pend}` : reloading ? '装填中' : '');
           return (
-            <button key={u.id} type="button" className="unit" style={{ left: u.x, top: u.y }} onClick={() => store.skSelect(u.id)} aria-label={`${u.name}を選ぶ`}>
-              <span className="utag" style={{ color: '#0b1622', background: pend ? '#f2b33d' : 'transparent', padding: pend ? '0 3px' : 0 }}>{pend && `→${pend}`}</span>
+            <button key={u.id} type="button" className="unit" style={{ left: u.x, top: u.y }} onClick={(e) => { e.stopPropagation(); store.skSelect(u.id); }} aria-label={`${u.name}を選ぶ`}>
+              <span className="utag" style={{ color: bleed ? '#fff' : pend ? '#0b1622' : '#8aa0b5', background: bleed ? '#c0392b' : pend ? '#f2b33d' : 'transparent', padding: tag ? '0 3px' : 0 }}>{tag}</span>
               <span className="nm" style={{ color: u.downed ? '#5a6672' : low ? '#ff8a7a' : undefined }}>{u.captain ? '★' : ''}{u.name}</span>
-              <span className="bd" style={{ borderColor: on ? '#f2b33d' : u.downed ? '#5a6672' : '#4fd1c5', color: u.downed ? '#5a6672' : '#4fd1c5' }}>
+              <span className="bd" style={{ borderColor: on ? '#f2b33d' : u.downed ? '#c0392b' : '#4fd1c5', color: u.downed ? '#ff6b5b' : '#4fd1c5' }}>
                 {u.downed ? '×' : GUNS[u.gun].short.slice(0, 1)}
               </span>
               <span className="hp"><span style={{ width: `${(u.hp / u.maxHp) * 100}%`, background: hpColor(u.hp, u.maxHp) }} /></span>
@@ -400,36 +493,27 @@ function Battle({ op, sk, snap }: { op: Operation; sk: Skirmish; snap: Snapshot 
           const inCov = !e.downed && cap && coverFor(sk, e, cap);
           return (
             <button key={e.id} type="button" className="unit" style={{ left: e.x, top: e.y }} disabled={e.downed}
-              onClick={() => store.skAim({ kind: 'unit', id: e.id })} aria-label={`${e.name}を狙わせる`}>
+              onClick={(ev) => { ev.stopPropagation(); store.skAim({ kind: 'unit', id: e.id }); }} aria-label={`${e.name}を狙わせる`}>
               <span className="utag amber">{tag}</span>
               <span className="nm" style={{ color: e.downed ? '#5a6672' : undefined }}>{e.name}{inCov ? '（遮蔽）' : ''}</span>
               <span className="bd" style={{ borderColor: col, color: col, boxShadow: aimed ? '0 0 0 3px rgba(242,179,61,.35)' : undefined }}>
-                {e.downed ? '×' : aimed ? '◎' : '敵'}
+                {e.downed ? '×' : aimed ? '◎' : GUNS[e.gun].short.slice(0, 1)}
               </span>
               <span className="hp"><span style={{ width: `${(e.hp / e.maxHp) * 100}%`, background: col }} /></span>
             </button>
           );
         })}
         {sk.markers.map((k) => (
-          <button key={'m' + k.id} type="button" className="marker" style={{ left: k.x, top: k.y }} onClick={() => store.skAim({ kind: 'marker', id: k.id })}
+          <button key={'m' + k.id} type="button" className="marker" style={{ left: k.x, top: k.y }}
+            onClick={(e) => { e.stopPropagation(); store.skAim({ kind: 'marker', id: k.id }); }}
             aria-label={`${k.from}の報告した敵のあたりを撃たせる`}>
             <span className="ring">？</span>
             <span className="sub amber">敵？</span>
             <span className="sub" style={{ fontSize: 9 }}>{k.from}の報告</span>
           </button>
         ))}
-        <div className="log">
-          {sk.reports.slice(-3).map((r) => {
-            const who = sk.units.find((u) => u.id === r.unitId);
-            return (
-              <button key={r.id} type="button" className={r.kind} onClick={() => who && store.skSelect(who.id)}>
-                {who?.name}：{r.text}
-              </button>
-            );
-          })}
-        </div>
         {sk.outcome && (
-          <div className="overlay">
+          <div className="overlay" onClick={(e) => e.stopPropagation()}>
             <div className="box">
               <span style={{ fontSize: 18 }} className={sk.outcome === 'win' ? 'good' : 'bad'}>
                 {sk.outcome === 'win' ? '敵を排除した' : sk.outcome === 'lose' ? '部隊が倒れた……' : '戦闘から離脱した'}
@@ -437,14 +521,32 @@ function Battle({ op, sk, snap }: { op: Operation; sk: Skirmish; snap: Snapshot 
               <span className="muted">
                 倒した敵 {foes.filter((e) => e.downed).length}人・倒れた味方 {al.filter((u) => u.downed).length}人・残りの弾薬 {Math.floor(sk.ammo)}
               </span>
+              {al.some((u) => u.downed) && <span className="bad">倒れた隊員は、帰還後に生死が決まる（重体だと危ない）</span>}
               <button type="button" className="btn primary" onClick={() => store.skContinue()}>作戦マップへ</button>
             </div>
           </div>
         )}
       </div>
 
+        <div className="log">
+        {sk.reports.slice(-3).map((r) => {
+          const who = sk.units.find((u) => u.id === r.unitId);
+          const sg = r.suggest;
+          const sgName = sg ? (sg.kind === 'aimMarker' ? 'そこを撃て' : sg.kind === 'medkit' ? '手当て' : ORDER_NAME[sg.kind]) : '';
+          return (
+            <div key={r.id} style={{ display: 'flex', gap: 3 }}>
+              <button type="button" className={r.kind} onClick={() => who && store.skSelect(who.id)}>
+                {who?.name}：{r.text}
+              </button>
+              {sg && !sk.outcome && (
+                <button type="button" className="suggest" onClick={() => store.skSuggest(r.id)}>{sgName}（●1）</button>
+              )}
+            </div>
+          );
+        })}
+      </div>
       <div style={{ flex: 1, display: 'flex', gap: 10, minHeight: 0 }}>
-        <div className="box" style={{ width: 200, display: 'flex', flexDirection: 'column', gap: 5 }}>
+        <div className="box" style={{ width: 190, display: 'flex', flexDirection: 'column', gap: 4 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
             <span>指揮ポイント</span>
             <span className="amber" style={{ fontSize: 17 }}>{sk.cp}<span className="sub"> / {CP_MAX}</span></span>
@@ -454,25 +556,30 @@ function Battle({ op, sk, snap }: { op: Operation; sk: Skirmish; snap: Snapshot 
           </div>
           <span className="sub">次の +1 まで（{sk.cpPeriod}秒ごと）</span>
           <div className="hp"><span style={{ width: `${sk.cp >= CP_MAX ? 100 : sk.cpProgress * 100}%`, background: '#8aa0b5' }} /></div>
-          <span className="sub" style={{ marginTop: 4 }}>命令がない隊員は、その場から一番当てやすい敵を撃つ。</span>
           <span className="sub">弾薬 <span className="amber">{Math.floor(sk.ammo)}</span>・救急キット {sk.medkits}</span>
+          <span className="sub" style={{ fontSize: 10 }}>隊員を選んで戦場をタップ＝そこへ移動。命令がない隊員はその場で撃つ。</span>
         </div>
-        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: `58px repeat(${al.length}, minmax(0, 1fr))`, gap: 6 }}>
+        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 5 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: `52px repeat(${al.length}, minmax(0, 1fr))`, gap: 6 }}>
             <button type="button" className={`member${isAll ? ' on' : ''}`} style={{ alignItems: 'center', justifyContent: 'center' }} onClick={() => store.skSelect('all')}>
               <span style={{ fontSize: 14 }}>全員</span>
               <span className="amber" style={{ fontSize: 10 }}>費用×2</span>
             </button>
             {al.map((u) => {
-              const aimT = u.aim && u.aimUntil > sk.t ? (u.aim.kind === 'unit' ? `${sk.units.find((x) => x.id === (u.aim as { id: number }).id)?.name}を狙う` : '「？」を撃つ') + ` 残り${Math.ceil(u.aimUntil - sk.t)}秒` : '';
-              const status = u.withdrawn ? '戦場から離れた' : u.downed ? '倒れている' : u.pending ? `伝達中：${u.pending.kind === 'aim' ? '狙え' : ORDER_NAME[u.pending.kind]}` : u.dest ? '移動中' : aimT || (u.supportUntil > sk.t ? '援護中' : '射撃中');
+              const aimT = u.aim && u.aimUntil > sk.t ? (u.aim.kind === 'unit' ? `${sk.units.find((x) => x.id === (u.aim as { id: number }).id)?.name}を狙う` : '「？」を撃つ') + ` ${Math.ceil(u.aimUntil - sk.t)}秒` : '';
+              const status = u.withdrawn ? '戦場から離れた'
+                : u.downed ? (u.critical ? '重体（手当てしても危ない）' : `出血 あと${Math.ceil(u.bleedUntil - sk.t)}秒で重体`)
+                : u.pending ? `伝達中：${PEND_NAME(u.pending.kind)}`
+                : u.reloadUntil > sk.t ? `リロード中 ${(u.reloadUntil - sk.t).toFixed(1)}秒`
+                : u.dest ? '移動中' : aimT || (u.supportUntil > sk.t ? '援護中' : foes.some((e) => isActive(e) && canSee(sk, u, e)) ? `射撃中（弾倉 ${u.mag}/${GUNS[u.gun].mag}）` : '待機中（敵が見えない）');
               return (
                 <button key={u.id} type="button" className={`member${isAll || ui.opSel === u.id ? ' on' : ''}`} onClick={() => store.skSelect(u.id)}>
                   <span style={{ display: 'flex', justifyContent: 'space-between', width: '100%', gap: 4 }}>
                     <span>{u.captain ? '★' : ''}{u.name}</span>
-                    <span className="sub">戦闘力 {u.power}</span>
+                    <span className="amber" style={{ fontSize: 11 }}>戦闘力 {u.power}</span>
                   </span>
-                  <span className="good" style={{ fontSize: 10 }}>{GUNS[u.gun].name}・{u.traits.map((t) => TRAIT_NAME[t]).join('・')}</span>
+                  <span className="good" style={{ fontSize: 10 }}>{GUNS[u.gun].name}{u.traits.length ? '・' + u.traits.map((t) => TRAIT_NAME[t]).join('・') : ''}</span>
+                  <span className="sub" style={{ fontSize: 10 }}>命中×{u.acc.toFixed(2)}・速さ{Math.round(u.speed)}・反応{u.lag}秒</span>
                   <span style={{ fontSize: 11 }} className={u.downed ? 'bad' : u.pending || aimT ? 'amber' : ''}>{status}</span>
                   <span className="hp"><span style={{ width: `${(u.hp / u.maxHp) * 100}%`, background: hpColor(u.hp, u.maxHp) }} /></span>
                 </button>
@@ -480,8 +587,8 @@ function Battle({ op, sk, snap }: { op: Operation; sk: Skirmish; snap: Snapshot 
             })}
           </div>
           <div className="sub">
-            {isAll ? '全員への命令（費用は2倍）' : selUnit ? `${selUnit.name}への命令（届くまで約 ${selUnit.lag}秒・${GUNS[selUnit.gun].name} 近${mark(GUNS[selUnit.gun].range[0])} 中${mark(GUNS[selUnit.gun].range[1])} 遠${mark(GUNS[selUnit.gun].range[2])}）` : '隊員か「全員」を選んで命令する'}
-            <span className="amber">　敵をタップ＝その敵を狙わせる（{6}秒）</span>
+            {isAll ? '全員への命令（費用は2倍）' : selUnit ? `${selUnit.name}：${GUNS[selUnit.gun].name} 近${mark(GUNS[selUnit.gun].range[0])} 中${mark(GUNS[selUnit.gun].range[1])} 遠${mark(GUNS[selUnit.gun].range[2])}・弾倉${GUNS[selUnit.gun].mag}発・リロード${GUNS[selUnit.gun].reload}秒` : '隊員か「全員」を選んで命令する'}
+            <span className="amber">　敵をタップ＝狙わせる／地面をタップ＝移動</span>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 6 }}>
             {ORDER_IDS.map((k) => {

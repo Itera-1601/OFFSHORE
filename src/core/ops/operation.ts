@@ -2,8 +2,8 @@ import { rng, type Rng } from '../rng';
 import { makeMerc, trustTier, type Merc } from '../people';
 import type { Mission } from '../missions';
 import type { GameState, Resources } from '../types';
-import { GUNS, cpPeriodOf, lagOf, soldierOf, type GunId, type TraitId } from './gear';
-import { createSkirmish, isActive, type EnemySpec, type Skirmish } from './skirmish';
+import { GUNS, battleStats, cpPeriodOf, lagOf, soldierOf, type GunId, type TraitId } from './gear';
+import { createSkirmish, isActive, type EnemySpec, type LayoutId, type Skirmish } from './skirmish';
 
 // ───────── 作戦マップの型 ─────────
 
@@ -58,6 +58,7 @@ export interface OpSoldier {
   trust: number;
   captain: boolean;
   downed: boolean;
+  critical: boolean;
 }
 
 export type Objective = 'raid' | 'rescue' | 'destroy';
@@ -174,7 +175,7 @@ export interface SquadChoice {
   gun: GunId;
 }
 
-export const OP_MAX_AMMO = 60;
+export const OP_MAX_AMMO = 40;
 export const OP_MEDKITS = 2;
 
 export function createOperation(s: GameState, m: Mission, picks: SquadChoice[], intelLv: number): Operation {
@@ -188,8 +189,8 @@ export function createOperation(s: GameState, m: Mission, picks: SquadChoice[], 
   const squad: OpSoldier[] = picks.map((p, i) => {
     const merc = s.mercs.find((x) => x.id === p.mercId)!;
     const st = soldierOf(merc);
-    const maxHp = Math.round(100 * (st.traits.includes('tough') ? 1.3 : 1));
-    return { mercId: merc.id, name: merc.name, gun: p.gun, hp: maxHp, maxHp, power: st.power, traits: st.traits, trust: merc.trust, captain: i === 0, downed: false };
+    const maxHp = battleStats(st.power, st.traits, p.gun).hp;
+    return { mercId: merc.id, name: merc.name, gun: p.gun, hp: maxHp, maxHp, power: st.power, traits: st.traits, trust: merc.trust, captain: i === 0, downed: false, critical: false };
   });
   // 事前の偵察：諜報室のレベルと「目がいい」隊員の数だけ中身が分かる
   const reveal = 2 + intelLv + squad.filter((x) => x.traits.includes('eagle')).length;
@@ -335,6 +336,14 @@ export function moveTo(op: Operation, to: string): { ok: boolean; reason?: strin
   }
 }
 
+function layoutFor(r: Rng, label: string): LayoutId {
+  if (/倉庫|冷凍|密輸品/.test(label)) return 'warehouse';
+  if (/桟橋|港|漁船|防波堤|荷揚げ/.test(label)) return 'pier';
+  if (/甲板|コンテナ|クレーン|リグ/.test(label)) return 'deck';
+  if (/詰所|検問|監視|見張り|管制|事務所|税関/.test(label)) return 'yard';
+  return r.pick(['deck', 'warehouse', 'pier', 'yard'] as LayoutId[]);
+}
+
 function startBattle(op: Operation, node: OpNode, r: Rng, fixedCount?: number): Skirmish {
   const isGoal = node.kind === 'goal';
   const base = fixedCount ?? 2 + Math.ceil(op.stars / 2) + (isGoal ? 1 : 0);
@@ -352,7 +361,7 @@ function startBattle(op: Operation, node: OpNode, r: Rng, fixedCount?: number): 
       mercId: x.mercId, name: x.name, gun: x.gun, hp: x.hp, maxHp: x.maxHp, power: x.power, traits: x.traits,
       trust: trustTier(x.trust), lag: lagOf(x.power, x.traits, x.trust, x === cap), captain: x === cap,
     })),
-    enemies, reinforce, night: r.next() < 0.3, ammo: op.ammo, medkits: op.medkits,
+    enemies, reinforce, night: r.next() < 0.3, ammo: op.ammo, medkits: op.medkits, layout: layoutFor(r, node.label),
     cpPeriod: cpPeriodOf(cap.power, cap.traits),
   });
 }
@@ -364,6 +373,7 @@ export function endBattle(op: Operation, sk: Skirmish) {
     const so = op.squad.find((x) => x.mercId === u.mercId)!;
     so.hp = Math.max(0, Math.round(u.hp));
     so.downed = u.downed;
+    so.critical = u.downed && u.critical;
   }
   op.ammo = Math.floor(sk.ammo);
   op.medkits = sk.medkits;
@@ -425,7 +435,9 @@ export interface OpSummary {
   ammoUsed: number;
 }
 
-export const DEATH_CHANCE = 0.35;
+/** 倒れたまま帰還したときの死亡率（手当てが間に合わず重体なら高い） */
+export const DEATH_CHANCE = 0.2;
+export const DEATH_CRITICAL = 0.6;
 
 export function applyOperation(prev: GameState, op: Operation, m: Mission | undefined, now: number, capacity: number): { state: GameState; summary: OpSummary } {
   const s: GameState = structuredClone(prev);
@@ -452,7 +464,7 @@ export function applyOperation(prev: GameState, op: Operation, m: Mission | unde
     const merc = s.mercs.find((x) => x.id === so.mercId);
     if (!merc) continue;
     if (so.downed) {
-      const chance = DEATH_CHANCE * (so.traits.includes('tough') ? 0.5 : 1) * (result === 'fail' ? 1.5 : 1);
+      const chance = (so.critical ? DEATH_CRITICAL : DEATH_CHANCE) * (so.traits.includes('tough') ? 0.5 : 1) * (result === 'fail' ? 1.3 : 1);
       if (r.next() < chance) {
         dead.push(merc.name);
         s.mercs = s.mercs.filter((x) => x.id !== merc.id);

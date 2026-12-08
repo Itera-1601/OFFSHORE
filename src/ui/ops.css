@@ -78,7 +78,8 @@
   width: 26px; height: 26px; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
   border: 2px dashed rgba(242, 179, 61, .7); border-radius: 50%; color: #f2b33d; background: rgba(11, 22, 34, .6);
 }
-.ops .log { position: absolute; left: 8px; top: 4px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; z-index: 3; }
+.ops .log { display: flex; gap: 6px; min-height: 20px; flex: 0 0 auto; overflow: hidden; }
+.ops .log > div { min-width: 0; }
 .ops .log button { padding: 1px 6px; font-size: 11px; text-align: left; border: 0; border-left: 3px solid #5a7590; background: rgba(11, 22, 34, .85); color: #8aa0b5; }
 .ops .log .danger { border-left-color: #ff6b5b; color: #ff8a7a; }
 .ops .log .warn { border-left-color: #f2b33d; color: #f2b33d; }
@@ -105,3 +106,9 @@
 .ops .card.on { background: #2a2414; border-color: #f2b33d; }
 .ops .gunbtn { min-height: 32px; padding: 0 6px; font-size: 11px; background: #0e1c2b; border: 2px solid #3d5a78; }
 .ops .gunbtn.on { border-color: #f2b33d; color: #f2b33d; background: #2a2414; }
+
+.ops .zone { position: absolute; pointer-events: none; }
+.ops .zone.water { background: repeating-linear-gradient(0deg, #12314a 0 6px, #0f2a40 6px 12px); opacity: .85; }
+.ops .zone.water .sub { position: absolute; left: 4px; top: 2px; font-size: 9px; color: #6f9cc0; }
+.ops .zone.grate { background: repeating-linear-gradient(90deg, #1b2c3c 0 3px, #13212f 3px 9px); }
+.ops .log .suggest { border-left: 0; background: #f2b33d; color: #0b1622; padding: 1px 6px; }

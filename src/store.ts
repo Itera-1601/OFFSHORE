@@ -22,7 +22,8 @@ import {
   applyOperation, createOperation, endBattle, moveTo, opCandidates, retreatOp,
   type OpSummary, type Operation, type SquadChoice,
 } from './core/ops/operation';
-import { DT, abortBattle, issueAim, issueOrder, step, type AimTarget, type OrderKind, type Skirmish } from './core/ops/skirmish';
+import { DT, abortBattle, issueAim, issueMove, issueOrder, step, type AimTarget, type OrderKind, type Skirmish } from './core/ops/skirmish';
+import { playEvents } from './ui/sound';
 
 export type Tab = 'base' | 'missions' | 'squads' | 'weapons' | 'people';
 
@@ -644,6 +645,29 @@ class Store {
     this.bump();
   }
 
+  /** 戦場の場所をタップ：選んだ隊員をそこへ移動させる */
+  skMove(x: number, y: number) {
+    const sk = this.snap.sk;
+    if (!sk) return;
+    const ids = this.skTargets();
+    if (ids.length === 0) return;
+    if (!issueMove(sk, ids, x, y)) this.toast('指揮ポイントが足りない', true);
+    this.bump();
+  }
+
+  /** 報告の横のボタン：おすすめの命令をその隊員に出す */
+  skSuggest(reportId: number) {
+    const sk = this.snap.sk;
+    const rp = sk?.reports.find((r) => r.id === reportId);
+    if (!sk || !rp?.suggest) return;
+    const sg = rp.suggest;
+    const ok = sg.kind === 'aimMarker' ? issueAim(sk, [sg.unitId], { kind: 'marker', id: sg.markerId }) : issueOrder(sk, [sg.unitId], sg.kind);
+    if (!ok) this.toast('今は出せない（指揮ポイントか救急キットが足りない）', true);
+    else rp.suggest = undefined;
+    this.snap.ui = { ...this.snap.ui, opSel: sg.unitId };
+    this.bump();
+  }
+
   skAbort() {
     const sk = this.snap.sk;
     if (!sk) return;
@@ -666,12 +690,18 @@ class Store {
   skTick() {
     const sk = this.snap.sk;
     if (!sk || sk.outcome || this.snap.ui.mode !== 'op') return;
-    this.skAcc += this.snap.ui.speed;
+    // 危険な報告のあとは自動でゆっくりにする
+    const speed = sk.slowUntil > sk.t ? Math.min(this.snap.ui.speed, 0.25) : this.snap.ui.speed;
+    this.skAcc += speed;
     let n = 0;
     while (this.skAcc >= 1 && n < 4) {
       step(sk, DT);
       this.skAcc -= 1;
       n++;
+    }
+    if (sk.events.length) {
+      playEvents(sk.events);
+      sk.events.length = 0;
     }
     if (n > 0) this.bump();
   }
