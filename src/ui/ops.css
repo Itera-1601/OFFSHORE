@@ -188,3 +188,15 @@
 .ops table.res td { padding: 4px 6px; border-bottom: 1px solid #1b2c3c; }
 .ops table.res tr.dead td { color: #5a6672; }
 .ops .mvp { font-size: 10px; background: #f2b33d; color: #0b1622; padding: 0 4px; margin-right: 4px; }
+
+.ops .gauge { display: flex; flex-direction: column; gap: 2px; width: 150px; }
+.ops .gauge .gl { font-size: 11px; color: #cfd9e3; white-space: nowrap; overflow: hidden; }
+.ops .gb { display: block; height: 8px; background: #24384d; }
+.ops .gb > span { display: block; height: 8px; }
+.ops .magbar { display: block; height: 4px; background: #24384d; }
+.ops .magbar > span { display: block; height: 4px; background: #f2b33d; }
+.ops .bossbar { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); width: 340px; display: flex; flex-direction: column; gap: 2px; align-items: center; font-size: 13px; color: #ff8a7a; }
+.ops .bossbar .gb { width: 100%; height: 10px; }
+.ops .bossbar .gb > span { height: 10px; }
+
+.ops .clip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -3,6 +3,7 @@ import { TRUST_NAME, isInjured, isRecruited, trustTier } from '../core/people';
 import { TRAIT_DESC, TRAIT_NAME, battleStats, growthOf, soldierOf } from '../core/ops/gear';
 import type { Snapshot } from '../store';
 import { fmtTime } from './format';
+import { Rank } from './Rank';
 
 const TRUST_COLOR = { distrust: '#e2553f', normal: '#a9b8c4', loyal: '#8fc1dc', devoted: '#e8c547' };
 
@@ -32,6 +33,7 @@ export function PeopleView({ snap }: { snap: Snapshot }) {
                 <div className="merc">
                   <span className="uname">
                     <b>
+                      <Rank power={st.power} />
                       {m.name}
                       {m.fromPrisoner && <small className="tag">元捕虜</small>}
                     </b>
@@ -69,8 +71,8 @@ export function PeopleView({ snap }: { snap: Snapshot }) {
           <dt>負傷中</dt><dd>{injured}人</dd>
           <dt>勧誘中</dt><dd>{recruiting}人</dd>
         </dl>
-        <h2>戦闘力</h2>
-        <p className="desc">HP・命中・一発の威力・足の速さがまとめて上がる。任務で敵を倒すほど経験がたまり、少しずつ伸びる（最大 +30）。数字は小銃を持ったときのもの。</p>
+        <h2>戦闘力とランク</h2>
+        <p className="desc">ランクは戦闘力で決まる（D：〜29、C：30〜、B：45〜、A：60〜、S：75〜）。戦闘力が高いほど、HP・命中・一発の威力・足の速さがまとめて上がる。任務で敵を倒すほど経験がたまり、少しずつ伸びる（最大 +30）。数字は小銃を持ったときのもの。</p>
         <h2>特性</h2>
         <p className="desc">1人に1〜2個。俊足・精密・即応・頑丈・隠密上手・目がいい・指揮。それぞれの効果は一覧に書いてある。</p>
         <h2>信頼度</h2>

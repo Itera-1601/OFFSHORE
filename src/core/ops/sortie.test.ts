@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialState } from '../game';
 import type { Mission } from '../missions';
-import { soldierOf } from './gear';
+import { rankOf, soldierOf } from './gear';
 import { DOWN_SEC, applySortie, carryCap, defaultLoad, loadBlocker, loadWeight, createSortie, heal, rescue, retreat, runSortie, step, toggleHide } from './sortie';
 
 const mission = (seed: number, stars = 1): Mission => ({
@@ -93,6 +93,14 @@ describe('横スクロールの任務', () => {
     const { state, summary } = applySortie(g, so, m, Date.now(), 99);
     expect(summary.result).toBe('retreat');
     expect(state.missions.length).toBe(1);
+  });
+
+  it('ランクは戦闘力で D〜S に分かれる', () => {
+    expect(rankOf(20).rank).toBe('D');
+    expect(rankOf(30).rank).toBe('C');
+    expect(rankOf(50).rank).toBe('B');
+    expect(rankOf(64).rank).toBe('A');
+    expect(rankOf(80).rank).toBe('S');
   });
 
   it('戦闘力は戦闘の適性で上がる', () => {

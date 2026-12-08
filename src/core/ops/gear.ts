@@ -102,6 +102,17 @@ function hash(n: number) {
   return x >>> 0;
 }
 
+/** 戦闘力のランク（D〜S） */
+export type Rank = 'D' | 'C' | 'B' | 'A' | 'S';
+export const RANKS: { rank: Rank; min: number; color: string }[] = [
+  { rank: 'S', min: 75, color: '#ffd84a' },
+  { rank: 'A', min: 60, color: '#ff9a3c' },
+  { rank: 'B', min: 45, color: '#4fd1c5' },
+  { rank: 'C', min: 30, color: '#8fc1dc' },
+  { rank: 'D', min: 0, color: '#8aa0b5' },
+];
+export const rankOf = (power: number) => RANKS.find((r) => power >= r.min)!;
+
 /** 任務で積んだ経験による伸び（最大 +30） */
 export const growthOf = (m: Merc) => Math.min(30, Math.floor((m.exp ?? 0) / 10));
 

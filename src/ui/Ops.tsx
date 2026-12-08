@@ -10,6 +10,8 @@ import {
 import { store, type Snapshot } from '../store';
 import { resName } from './format';
 import { isMuted, setMuted } from './sound';
+import { Rank } from './Rank';
+import { rankOf } from '../core/ops/gear';
 
 export function OpsScreen({ snap }: { snap: Snapshot }) {
   const { ui, so } = snap;
@@ -55,7 +57,7 @@ function Prep({ snap }: { snap: Snapshot }) {
             return (
               <button key={c.id} type="button" className={`card${on ? ' on' : ''}`} onClick={() => store.opTogglePick(c.id)} aria-pressed={on}>
                 <span style={{ display: 'flex', justifyContent: 'space-between', width: '100%', fontSize: 16 }}>
-                  <span>{c.name}</span>
+                  <span><Rank power={st.power} />{c.name}</span>
                   <span className="amber">戦闘力 {st.power}</span>
                 </span>
                 <span className="sub">
@@ -83,10 +85,11 @@ function Prep({ snap }: { snap: Snapshot }) {
               return (
                 <div key={i} className="box" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                   <span style={{ fontSize: 16 }}>
+                    <Rank power={st.power} />
                     {merc.name}
                     <span className="amber" style={{ fontSize: 13 }}>　戦闘力 {st.power}</span>
                   </span>
-                  <span className="sub" title={st.traits.map((t) => TRAIT_DESC[t]).join('／')}>{st.traits.map((t) => TRAIT_NAME[t]).join('・')}：{st.traits.map((t) => TRAIT_DESC[t]).join('／')}</span>
+                  <span className="sub clip" title={st.traits.map((t) => TRAIT_DESC[t]).join('／')}>{st.traits.map((t) => TRAIT_NAME[t]).join('・')}：{st.traits.map((t) => TRAIT_DESC[t]).join('／')}</span>
                   <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                     {GUN_IDS.map((gid) => (
                       <button key={gid} type="button" className={`gunbtn${p.gun === gid ? ' on' : ''}`} onClick={() => store.opSetGun(merc.id, gid)}>
@@ -97,7 +100,7 @@ function Prep({ snap }: { snap: Snapshot }) {
                   <span className="good" style={{ fontSize: 12 }}>
                     【{ROLE_OF[p.gun]}】{g.name} 近{mark(g.range[0])}中{mark(g.range[1])}遠{mark(g.range[2])}・HP {bs.hp}・命中×{bs.acc.toFixed(2)}
                   </span>
-                  <span className="sub">{g.desc}</span>
+                  <span className="sub clip">{g.desc}</span>
                 </div>
               );
             })}
@@ -244,6 +247,12 @@ function Battle({ so, snap }: { so: Sortie; snap: Snapshot }) {
   const visible = (x: number) => x > camX - 80 && x < camX + vw + 80;
   const progress = Math.min(1, so.squadX / WORLD_W);
   const left = so.enemies.filter((e) => e.alive).length;
+  const totalHp = so.enemies.reduce((a, e) => a + e.maxHp, 0);
+  const enemyPct = totalHp ? so.enemies.reduce((a, e) => a + (e.alive ? e.hp : 0), 0) / totalHp : 0;
+  const ammoPct = so.ammoTaken ? so.ammo / so.ammoTaken : 0;
+  // 1秒あたりの弾薬の減り（撃っている隊員の武器から見積もる）
+  const burn = so.allies.filter((a) => a.state === 'fight' || a.state === 'hide')
+    .reduce((acc, a) => acc + (so.enemies.some((e) => e.alive && e.awake && Math.abs(e.x - a.x) < 640) ? GUNS[a.gun].ammo * GUNS[a.gun].rof * (a.state === 'hide' ? 0.4 : 1) : 0), 0);
   return (
     <>
       <div className="opbar">
@@ -255,8 +264,14 @@ function Battle({ so, snap }: { so: Sortie; snap: Snapshot }) {
           </div>
         </div>
         <span className="stat">撃破 <b className="amber">{so.kills}</b></span>
-        <span className="stat">残り <b>{left}</b></span>
-        <span className="stat">弾薬 <b className={so.ammo < 8 ? 'bad' : ''}>{Math.floor(so.ammo)}</b></span>
+        <div className="gauge" aria-label={`敵の残り体力 ${Math.round(enemyPct * 100)}%（残り${left}人）`}>
+          <span className="gl">敵の残り {left}人</span>
+          <span className="gb"><span style={{ width: `${enemyPct * 100}%`, background: '#ff6b5b' }} /></span>
+        </div>
+        <div className="gauge" aria-label={`弾薬 ${Math.floor(so.ammo)}/${so.ammoTaken}`}>
+          <span className="gl">弾薬 {Math.floor(so.ammo)}/{so.ammoTaken}{burn > 0 ? `（約${Math.max(0, Math.round(so.ammo / burn))}秒分）` : ''}</span>
+          <span className="gb"><span style={{ width: `${so.ammoTaken ? (so.ammo / so.ammoTaken) * 100 : 0}%`, background: ammoPct < 0.25 ? '#ff6b5b' : '#f2b33d' }} /></span>
+        </div>
         <span className="stat">救急 <b>{so.medkits}</b></span>
         {[1, 2].map((v) => (
           <button key={v} type="button" className={`btn${ui.speed === v ? ' on' : ''}`} onClick={() => store.setSpeed(v)}>×{v}</button>
@@ -283,6 +298,15 @@ function Battle({ so, snap }: { so: Sortie; snap: Snapshot }) {
             <span key={p.id} className="pop" style={{ left: p.x, top: p.y - (so.t - p.t) * 30, opacity: 1 - (so.t - p.t) / 1.2 }}>{p.text}</span>
           ))}
         </div>
+        {(() => {
+          const boss = so.enemies.find((e) => e.kind === 'boss' && e.awake && e.alive);
+          return boss ? (
+            <div className="bossbar">
+              <span>{boss.name}</span>
+              <span className="gb"><span style={{ width: `${(boss.hp / boss.maxHp) * 100}%`, background: '#ff3b2b' }} /></span>
+            </div>
+          ) : null;
+        })()}
         <div className="lines">
           {so.lines.slice(-2).map((l) => {
             const who = so.allies.find((a) => a.id === l.unitId);
@@ -304,7 +328,7 @@ function Battle({ so, snap }: { so: Sortie; snap: Snapshot }) {
                 <small>{ROLE_OF[a.gun]}・{GUNS[a.gun].short}</small>
               </span>
               <span className="row">
-                <small className="amber">戦闘力 {a.power}</small>
+                <small className="amber"><Rank power={a.power} size={12} />戦闘力 {a.power}</small>
                 <small>撃破 <span className="amber" style={{ fontSize: 15 }}>{a.kills}</span></small>
               </span>
               {down ? (
@@ -314,6 +338,9 @@ function Battle({ so, snap }: { so: Sortie; snap: Snapshot }) {
               ) : (
                 <>
                   <span className="hpbig"><span style={{ width: `${(a.hp / a.maxHp) * 100}%`, background: hpColor(a.hp, a.maxHp) }} /></span>
+                  <span className="magbar" aria-label={`弾倉 ${a.mag}/${GUNS[a.gun].mag}`}>
+                    <span style={{ width: `${a.reloadUntil > so.t ? 0 : (a.mag / GUNS[a.gun].mag) * 100}%` }} />
+                  </span>
                   <small>HP {Math.ceil(a.hp)}/{a.maxHp}・{STATE_NAME[a.state]}{a.inCover ? '・遮蔽の陰' : ''}{a.reloadUntil > so.t ? '・装填中' : ''}</small>
                 </>
               )}
@@ -362,7 +389,15 @@ function Summary({ snap }: { snap: Snapshot }) {
                 <td>{Math.round(m.hitRate * 100)}%</td>
                 <td>{m.dmgDealt}</td>
                 <td>{m.dmgTaken}</td>
-                <td>{m.state === 'dead' ? '—' : m.powerAfter > m.powerBefore ? <span className="good">{m.powerBefore}→{m.powerAfter}</span> : m.powerBefore}</td>
+                <td>
+                  {m.state === 'dead' ? '—' : (
+                    <>
+                      <Rank power={m.powerAfter} size={12} />
+                      {m.powerAfter > m.powerBefore ? <span className="good">{m.powerBefore}→{m.powerAfter}</span> : m.powerBefore}
+                      {rankOf(m.powerAfter).rank !== rankOf(m.powerBefore).rank && <span className="amber">　ランクアップ！</span>}
+                    </>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
