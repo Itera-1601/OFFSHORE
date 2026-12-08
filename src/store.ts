@@ -18,11 +18,11 @@ import { TUTORIAL } from './ui/tutorial';
 import type { FacilityId, GameState } from './core/types';
 import { mercCapacity, busyMercs, hqUpgradeTarget, startHqBuild } from './core/game';
 import { suggestGun, soldierOf, type GunId } from './core/ops/gear';
+
 import {
-  applyOperation, createOperation, endBattle, moveTo, opCandidates, retreatOp,
-  type OpSummary, type Operation, type SquadChoice,
-} from './core/ops/operation';
-import { DT, abortBattle, issueAim, issueMove, issueOrder, step, type AimTarget, type OrderKind, type Skirmish } from './core/ops/skirmish';
+  DT, applySortie, candidates, createSortie, heal, rescue, retreat as retreatSortie, step, toggleHide,
+  type Sortie, type SortieSummary, type SquadChoice,
+} from './core/ops/sortie';
 import { playEvents } from './ui/sound';
 
 export type Tab = 'base' | 'missions' | 'squads' | 'weapons' | 'people';
@@ -40,9 +40,8 @@ export interface UIState {
   hasSave: boolean;
   deploySel: number | null; // 配置フェーズで選んでいる兵器（戦闘内ID）
   opPrep: { missionId: number; picks: SquadChoice[] } | null;
-  opNode: string | null;
-  opSel: number | 'all' | null;
-  opSummary: OpSummary | null;
+  opSel: number | null;
+  opSummary: SortieSummary | null;
 }
 
 export interface Snapshot {
@@ -50,8 +49,7 @@ export interface Snapshot {
   ui: UIState;
   now: number;
   battle: Battle | null;
-  op: Operation | null;
-  sk: Skirmish | null;
+  so: Sortie | null;
   rev: number;
 }
 
@@ -60,7 +58,7 @@ type Listener = () => void;
 const initialUI = (): UIState => ({
   selected: null, tab: 'base', toast: null, missionId: null, squad: [], mode: 'base', speed: 1, result: null,
   screen: 'title', hasSave: false, deploySel: null,
-  opPrep: null, opNode: null, opSel: null, opSummary: null,
+  opPrep: null, opSel: null, opSummary: null,
 });
 
 class Store {
@@ -73,7 +71,7 @@ class Store {
   constructor() {
     const now = Date.now();
     const existed = hasSave();
-    this.snap = { game: tick(loadGame(now), now), ui: { ...initialUI(), hasSave: existed }, now, battle: null, op: null, sk: null, rev: 0 };
+    this.snap = { game: tick(loadGame(now), now), ui: { ...initialUI(), hasSave: existed }, now, battle: null, so: null, rev: 0 };
   }
 
   get = () => this.snap;
@@ -125,7 +123,7 @@ class Store {
 
   newGame() {
     clearSave();
-    this.snap = { ...this.snap, game: createInitialState(Date.now()), ui: { ...initialUI(), screen: 'game', hasSave: true }, battle: null, op: null, sk: null };
+    this.snap = { ...this.snap, game: createInitialState(Date.now()), ui: { ...initialUI(), screen: 'game', hasSave: true }, battle: null, so: null };
     this.save();
     this.emit();
   }
@@ -519,7 +517,7 @@ class Store {
       squad: wasBattle ? [] : this.snap.ui.squad,
     });
   }
-  // ───────── 作戦（ルート選択と隊員への命令） ─────────
+  // ───────── 任務（横スクロールの戦闘） ─────────
 
   private bump() {
     this.snap = { ...this.snap, rev: this.snap.rev + 1, now: Date.now() };
@@ -528,12 +526,12 @@ class Store {
 
   opPrepare(missionId: number) {
     const g = this.snap.game;
-    const cands = opCandidates(g, Date.now(), busyMercs(g))
+    const cands = candidates(g, Date.now(), busyMercs(g))
       .map((m) => ({ m, p: soldierOf(m).power }))
       .sort((a, b) => b.p - a.p)
       .slice(0, 4);
     const picks = cands.map(({ m }, i) => ({ mercId: m.id, gun: suggestGun(m, i) }));
-    this.setUI({ mode: 'op', opPrep: { missionId, picks }, opSummary: null, opNode: null, opSel: null, speed: 1 });
+    this.setUI({ mode: 'op', opPrep: { missionId, picks }, opSummary: null, opSel: null, speed: 1 });
   }
 
   opTogglePick(mercId: number) {
@@ -545,7 +543,7 @@ class Store {
       return;
     }
     const m = this.snap.game.mercs.find((x) => x.id === mercId);
-    const picks = has ? prep.picks.filter((p) => p.mercId !== mercId) : [...prep.picks, { mercId, gun: m ? suggestGun(m, prep.picks.length) : 'ar' as GunId }];
+    const picks = has ? prep.picks.filter((p) => p.mercId !== mercId) : [...prep.picks, { mercId, gun: m ? suggestGun(m, prep.picks.length) : ('ar' as GunId) }];
     this.setUI({ opPrep: { ...prep, picks } });
   }
 
@@ -553,14 +551,6 @@ class Store {
     const prep = this.snap.ui.opPrep;
     if (!prep) return;
     this.setUI({ opPrep: { ...prep, picks: prep.picks.map((p) => (p.mercId === mercId ? { ...p, gun } : p)) } });
-  }
-
-  opCaptain(mercId: number) {
-    const prep = this.snap.ui.opPrep;
-    if (!prep) return;
-    const me = prep.picks.find((p) => p.mercId === mercId);
-    if (!me) return;
-    this.setUI({ opPrep: { ...prep, picks: [me, ...prep.picks.filter((p) => p !== me)] } });
   }
 
   opCancel() {
@@ -572,147 +562,89 @@ class Store {
     const g = this.snap.game;
     const m = g.missions.find((x) => x.id === prep?.missionId);
     if (!prep || !m || prep.picks.length === 0) return;
-    const op = createOperation(g, m, prep.picks, levelOf(g, 'intel'));
-    this.snap = { ...this.snap, op, sk: null };
-    this.setUI({ opPrep: null, opNode: null });
+    this.snap = { ...this.snap, so: createSortie(g, m, prep.picks) };
+    this.setUI({ opPrep: null, opSel: null });
   }
 
-  opSelectNode(id: string | null) {
-    this.setUI({ opNode: id });
-  }
-
-  opMove() {
-    const op = this.snap.op;
-    const to = this.snap.ui.opNode;
-    if (!op || !to) return;
-    const res = moveTo(op, to);
-    if (!res.ok) {
-      this.toast(res.reason ?? '進めない', true);
+  soSelect(id: number) {
+    const so = this.snap.so;
+    const a = so?.allies.find((x) => x.id === id);
+    // 瀕死の隊員を押したら、そのまま救出に向かわせる
+    if (so && a?.state === 'down') {
+      if (!rescue(so, id)) this.toast('助けに行ける仲間がいない', true);
+      this.bump();
       return;
     }
-    this.snap = { ...this.snap, sk: res.battle ?? null };
-    this.snap.ui = { ...this.snap.ui, opNode: null, opSel: null };
-    if (op.phase === 'done') this.opFinish();
-    else this.bump();
+    this.setUI({ opSel: id });
   }
 
-  opRetreat() {
-    const op = this.snap.op;
-    if (!op) return;
-    retreatOp(op);
-    this.opFinish();
+  soHide() {
+    const so = this.snap.so;
+    const id = this.snap.ui.opSel;
+    if (!so || id === null) return;
+    if (!toggleHide(so, id)) this.toast('今は隠れられない', true);
+    this.bump();
   }
 
-  private opFinish() {
-    const op = this.snap.op;
-    if (!op) return;
+  soHeal() {
+    const so = this.snap.so;
+    const id = this.snap.ui.opSel;
+    if (!so || id === null) return;
+    if (!heal(so, id)) this.toast('回復できない', true);
+    this.bump();
+  }
+
+  soRescue(id: number) {
+    const so = this.snap.so;
+    if (!so) return;
+    if (!rescue(so, id)) this.toast('助けに行ける仲間がいない', true);
+    this.bump();
+  }
+
+  soRetreat() {
+    const so = this.snap.so;
+    if (!so) return;
+    retreatSortie(so);
+    this.soFinish();
+  }
+
+  private soFinish() {
+    const so = this.snap.so;
+    if (!so || this.snap.ui.opSummary) return;
     const g = this.snap.game;
-    const m = g.missions.find((x) => x.id === op.missionId);
-    const { state, summary } = applyOperation(g, op, m, Date.now(), mercCapacity(g));
-    this.snap = { ...this.snap, sk: null };
+    const m = g.missions.find((x) => x.id === so.missionId);
+    const { state, summary } = applySortie(g, so, m, Date.now(), mercCapacity(g));
     this.setGame(state);
     this.save();
     this.setUI({ opSummary: summary });
   }
 
   opClose() {
-    this.snap = { ...this.snap, op: null, sk: null };
+    this.snap = { ...this.snap, so: null };
     this.setUI({ mode: 'base', tab: 'missions', opSummary: null, missionId: null });
-  }
-
-  skSelect(sel: number | 'all') {
-    this.setUI({ opSel: sel });
-  }
-
-  private skTargets(): number[] {
-    const sk = this.snap.sk;
-    const sel = this.snap.ui.opSel;
-    if (!sk || sel === null) return [];
-    if (sel === 'all') return sk.units.filter((u) => u.side === 'ally' && !u.downed && !u.withdrawn).map((u) => u.id);
-    return [sel];
-  }
-
-  skOrder(kind: OrderKind) {
-    const sk = this.snap.sk;
-    if (!sk) return;
-    const ids = this.skTargets();
-    if (ids.length === 0) {
-      this.toast('先に隊員を選ぶ', true);
-      return;
-    }
-    if (!issueOrder(sk, ids, kind)) this.toast('今は出せない', true);
-    this.bump();
-  }
-
-  skAim(target: AimTarget) {
-    const sk = this.snap.sk;
-    if (!sk) return;
-    const ids = this.skTargets();
-    if (ids.length === 0) {
-      this.toast('先に隊員を選ぶ', true);
-      return;
-    }
-    if (!issueAim(sk, ids, target)) this.toast('指揮ポイントが足りない', true);
-    this.bump();
-  }
-
-  /** 戦場の場所をタップ：選んだ隊員をそこへ移動させる */
-  skMove(x: number, y: number) {
-    const sk = this.snap.sk;
-    if (!sk) return;
-    const ids = this.skTargets();
-    if (ids.length === 0) return;
-    if (!issueMove(sk, ids, x, y)) this.toast('指揮ポイントが足りない', true);
-    this.bump();
-  }
-
-  /** 報告の横のボタン：おすすめの命令をその隊員に出す */
-  skSuggest(reportId: number) {
-    const sk = this.snap.sk;
-    const rp = sk?.reports.find((r) => r.id === reportId);
-    if (!sk || !rp?.suggest) return;
-    const sg = rp.suggest;
-    const ok = sg.kind === 'aimMarker' ? issueAim(sk, [sg.unitId], { kind: 'marker', id: sg.markerId }) : issueOrder(sk, [sg.unitId], sg.kind);
-    if (!ok) this.toast('今は出せない（指揮ポイントか救急キットが足りない）', true);
-    else rp.suggest = undefined;
-    this.snap.ui = { ...this.snap.ui, opSel: sg.unitId };
-    this.bump();
-  }
-
-  skAbort() {
-    const sk = this.snap.sk;
-    if (!sk) return;
-    if (!abortBattle(sk)) this.toast('指揮ポイントが足りない', true);
-    this.bump();
-  }
-
-  /** 戦闘が終わった後、作戦マップへ戻る */
-  skContinue() {
-    const { op, sk } = this.snap;
-    if (!op || !sk || !sk.outcome) return;
-    endBattle(op, sk);
-    this.snap = { ...this.snap, sk: null };
-    if (op.phase === 'done') this.opFinish();
-    else this.bump();
   }
 
   private skAcc = 0;
   /** 100ミリ秒ごとに戦闘を進める */
   skTick() {
-    const sk = this.snap.sk;
-    if (!sk || sk.outcome || this.snap.ui.mode !== 'op') return;
-    // 危険な報告のあとは自動でゆっくりにする
-    const speed = sk.slowUntil > sk.t ? Math.min(this.snap.ui.speed, 0.25) : this.snap.ui.speed;
+    const so = this.snap.so;
+    if (!so || this.snap.ui.mode !== 'op') return;
+    if (so.outcome) {
+      if (!this.snap.ui.opSummary) this.soFinish();
+      return;
+    }
+    // 誰かが倒れた直後は少しゆっくりにする
+    const speed = so.slowUntil > so.t ? Math.min(this.snap.ui.speed, 0.4) : this.snap.ui.speed;
     this.skAcc += speed;
     let n = 0;
     while (this.skAcc >= 1 && n < 4) {
-      step(sk, DT);
+      step(so, DT);
       this.skAcc -= 1;
       n++;
     }
-    if (sk.events.length) {
-      playEvents(sk.events);
-      sk.events.length = 0;
+    if (so.events.length) {
+      playEvents(so.events);
+      so.events.length = 0;
     }
     if (n > 0) this.bump();
   }

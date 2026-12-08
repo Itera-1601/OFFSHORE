@@ -1,5 +1,5 @@
 import type { GunId } from '../core/ops/gear';
-import type { SoundEvent } from '../core/ops/skirmish';
+import type { SoundEvent } from '../core/ops/sortie';
 
 /** 効果音（音声ファイルを使わず、その場で合成する） */
 

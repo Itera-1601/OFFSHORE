@@ -1,6 +1,6 @@
 import { intelBonus, levelOf, reconBlocker } from '../core/game';
 import { MISSION_KIND_NAME, RECON_FUEL, reconChance } from '../core/missions';
-import { OBJECTIVE_DESC, OBJECTIVE_NAME, OP_MAX_AMMO, objectiveOf, placeOf } from '../core/ops/operation';
+import { OBJECTIVE_DESC, OBJECTIVE_NAME, OP_MAX_AMMO, objectiveOf, placeOf } from '../core/ops/sortie';
 import type { Resources } from '../core/types';
 import { store, type Snapshot } from '../store';
 import { fmtNum, fmtTime, resColor, resName } from './format';
@@ -70,7 +70,7 @@ export function MissionsView({ snap }: { snap: Snapshot }) {
               <>
                 <p className="desc">目的：{OBJECTIVE_DESC[objectiveOf(selected)]}</p>
                 <p className="kv">場所：{placeOf(selected)}・弾薬は最大{OP_MAX_AMMO}持って出る</p>
-                <p className="desc">4人までの部隊で、地図の道を選びながら目標へ向かう。戦闘では隊員ごとに命令を出す。警戒度を低く保つと報酬 +20%。</p>
+                <p className="desc">4人までの部隊で上陸し、横に長い戦場を自動で進みながら敵を倒す。隊員に「隠れる」「回復」を指示し、倒れた仲間は救出する。</p>
                 <button type="button" className="primary" onClick={() => store.opPrepare(selected.id)}>
                   作戦を立てる
                 </button>
