@@ -19,12 +19,15 @@ export const DOWN_SEC = 15;
 export const MAX_SQUAD = 4;
 /** 隊員1人が運べる量。弾薬1＝1、救急キット1＝5 */
 export const CARRY_PER_MEMBER = 25;
-/** 重さ：主武器の弾1つ＝5、拳銃弾1つ＝1、救急キット1つ＝10 */
-export const AMMO_WEIGHT = 5;
+/** 重さ：弾倉は武器ごと（小銃5・機関銃のベルト15など）、拳銃の弾倉1、救急キット10 */
 export const MEDKIT_WEIGHT = 10;
 export const PISTOL_WEIGHT = 1;
 export const carryCap = (members: number) => members * CARRY_PER_MEMBER;
-export const loadWeight = (ammo: number, medkits: number, pistol = 0) => ammo * AMMO_WEIGHT + medkits * MEDKIT_WEIGHT + pistol * PISTOL_WEIGHT;
+/** 持ち物の重さ（ammo＝主武器の弾倉の本数、pistol＝拳銃の弾倉の本数） */
+export const loadWeight = (gun: GunId, ammo: number, medkits: number, pistol = 0) =>
+  ammo * GUNS[gun].magWeight + medkits * MEDKIT_WEIGHT + pistol * PISTOL_WEIGHT;
+/** 持ち物に使う本部の弾薬（発） */
+export const loadRounds = (gun: GunId, l: Load) => l.ammo * GUNS[gun].mag + l.pistol * GUNS.hg.mag;
 /** 遮蔽物の陰にいるときに受けるダメージ */
 const COVER_TAKEN = 0.65;
 export const AREA_NAME = ['上陸地点', '前線', '目標地点'];
@@ -113,6 +116,9 @@ export interface Fighter {
   medkits: number;
   ammoTaken: number;
   pistolTaken: number;
+  /** 差し込んである弾倉に残っている発数（主武器・拳銃） */
+  roundsMain: number;
+  roundsPistol: number;
   medkitsTaken: number;
   dry: boolean;
   outWarned: boolean;
@@ -215,7 +221,7 @@ export interface SquadChoice {
 function blank(id: number, side: 'ally' | 'enemy', name: string, gun: GunId, x: number, y: number, hp: number, power: number, acc: number, speed: number): Fighter {
   return {
     id, side, name, gun, x, y, hp, maxHp: hp, power, acc, speed, cool: 0.5 + (id % 5) * 0.2, mag: GUNS[gun].mag, reloadUntil: 0,
-    traits: [], trust: 50, state: 'fight', downUntil: 0, rescueOf: null, inCover: false, suppressedUntil: 0, moving: false, sidearm: false, weaponId: '', weaponName: '', dmgMul: 1, rofMul: 1, armorTaken: 1, capacity: 0, ammo: 0, pistol: 0, medkits: 0, ammoTaken: 0, pistolTaken: 0, medkitsTaken: 0, dry: false, outWarned: false, shots: 0, hits: 0, dmgDealt: 0, dmgTaken: 0, carriedBy: null, lowWarned: false, kills: 0,
+    traits: [], trust: 50, state: 'fight', downUntil: 0, rescueOf: null, inCover: false, suppressedUntil: 0, moving: false, sidearm: false, weaponId: '', weaponName: '', dmgMul: 1, rofMul: 1, armorTaken: 1, capacity: 0, ammo: 0, pistol: 0, medkits: 0, ammoTaken: 0, pistolTaken: 0, roundsMain: 0, roundsPistol: 0, medkitsTaken: 0, dry: false, outWarned: false, shots: 0, hits: 0, dmgDealt: 0, dmgTaken: 0, carriedBy: null, lowWarned: false, kills: 0,
     kind: 'grunt', area: 0, awake: side === 'ally', rusher: false, alive: true,
   };
 }
@@ -231,36 +237,48 @@ export interface Load {
 
 /** 持ち物の上限（本部の在庫と、それぞれのバックパックの容量） */
 export function loadBlocker(s: GameState, picks: SquadChoice[]): string | null {
-  const ammo = picks.reduce((a, p) => a + p.load.ammo + p.load.pistol, 0);
+  let rounds = 0;
+  for (const p of picks) {
+    const m = s.mercs.find((x) => x.id === p.mercId);
+    if (m) rounds += loadRounds(weaponOf(m).type, p.load);
+  }
   const kits = picks.reduce((a, p) => a + p.load.medkits, 0);
-  if (ammo > Math.floor(s.resources.ammo)) return '本部の弾薬が足りない';
+  if (rounds > Math.floor(s.resources.ammo)) return '本部の弾薬が足りない';
   if (kits > Math.floor(s.resources.medkit ?? 0)) return '本部の救急キットが足りない';
   for (const p of picks) {
     const m = s.mercs.find((x) => x.id === p.mercId);
-    if (m && loadWeight(p.load.ammo, p.load.medkits, p.load.pistol) > packOf(m).capacity) return `${m.name}の荷物が多すぎる`;
+    if (m && loadWeight(weaponOf(m).type, p.load.ammo, p.load.medkits, p.load.pistol) > packOf(m).capacity) return `${m.name}の荷物が多すぎる`;
   }
-  if (picks.length && ammo <= 0) return '弾薬を持っていこう';
+  if (picks.length && rounds <= 0) return '弾倉を持っていこう';
   return null;
 }
 
-/** はじめに入れておく持ち物（バックパックの容量に合わせ、主武器の弾を多めに） */
-export function defaultLoad(capacity: number, ammoStock: number, kitStock: number): Load {
+/** はじめに入れておく持ち物（キット1・拳銃の弾倉3・残りを主武器の弾倉に） */
+export function defaultLoad(capacity: number, gun: GunId, roundStock: number, kitStock: number): Load {
   const medkits = Math.min(1, kitStock);
-  const pistol = Math.min(6, Math.max(0, ammoStock));
-  const ammo = Math.max(0, Math.min(ammoStock - pistol, Math.floor((capacity - medkits * MEDKIT_WEIGHT - pistol * PISTOL_WEIGHT) / AMMO_WEIGHT)));
+  const pistol = gun === 'hg' ? 0 : Math.min(3, Math.floor(Math.max(0, roundStock) / GUNS.hg.mag));
+  const left = roundStock - pistol * GUNS.hg.mag;
+  const ammo = Math.max(0, Math.min(Math.floor(left / GUNS[gun].mag), Math.floor((capacity - medkits * MEDKIT_WEIGHT - pistol * PISTOL_WEIGHT) / GUNS[gun].magWeight)));
   return { ammo, pistol, medkits };
 }
 
 /** 部隊全体の持ち物 */
-export const squadAmmo = (so: Sortie) => so.allies.reduce((a, f) => a + (f.state === 'dead' ? 0 : f.ammo), 0);
-export const squadPistol = (so: Sortie) => so.allies.reduce((a, f) => a + (f.state === 'dead' ? 0 : f.pistol), 0);
+/** 主武器の残り（発）：予備の弾倉＋差し込んである分 */
+export const roundsLeft = (f: Fighter) => (f.gun === 'hg' ? 0 : f.ammo * GUNS[f.gun].mag + f.roundsMain);
+export const pistolRoundsLeft = (f: Fighter) => f.pistol * GUNS.hg.mag + f.roundsPistol + (f.gun === 'hg' ? f.ammo * GUNS.hg.mag + f.roundsMain : 0);
+export const squadAmmo = (so: Sortie) => so.allies.reduce((a, f) => a + (f.state === 'dead' ? 0 : roundsLeft(f)), 0);
+export const squadPistol = (so: Sortie) => so.allies.reduce((a, f) => a + (f.state === 'dead' ? 0 : pistolRoundsLeft(f)), 0);
 export const squadKits = (so: Sortie) => so.allies.reduce((a, f) => a + (f.state === 'dead' ? 0 : f.medkits), 0);
-export const squadTaken = (so: Sortie) => so.allies.reduce((a, f) => ({ ammo: a.ammo + f.ammoTaken, pistol: a.pistol + f.pistolTaken, medkits: a.medkits + f.medkitsTaken }), { ammo: 0, pistol: 0, medkits: 0 });
+/** 持ち出した量（発・個） */
+export const squadTaken = (so: Sortie) => so.allies.reduce((a, f) => ({
+  ammo: a.ammo + (f.gun === 'hg' ? 0 : f.ammoTaken * GUNS[f.gun].mag),
+  pistol: a.pistol + f.pistolTaken * GUNS.hg.mag + (f.gun === 'hg' ? f.ammoTaken * GUNS.hg.mag : 0),
+  medkits: a.medkits + f.medkitsTaken,
+}), { ammo: 0, pistol: 0, medkits: 0 });
 
 /** 今持っている武器（拳銃に持ち替えていれば拳銃） */
 export const gunOf = (f: Fighter): GunId => (f.sidearm ? 'hg' : f.gun);
 /** その武器が使う弾（拳銃は拳銃弾、ほかは主武器の弾） */
-const poolOf = (g: GunId) => (g === 'hg' ? 'pistol' : 'ammo');
 
 export function createSortie(s: GameState, m: Mission, picks: SquadChoice[]): Sortie {
   const r = rng(m.seed ^ 0x51de);
@@ -274,16 +292,26 @@ export function createSortie(s: GameState, m: Mission, picks: SquadChoice[]): So
     const pk = packOf(merc);
     const bs = battleStats(st.power, st.traits, w.type);
     const f = blank(i + 1, 'ally', merc.name, w.type, 140 - (i % 2) * 30, LANES[i], bs.hp, st.power, bs.acc * w.acc, bs.speed * ar.speed * pk.speed);
-    const ammo = Math.min(p.load.ammo, ammoLeft);
-    ammoLeft -= ammo;
-    const pistol = Math.min(p.load.pistol, ammoLeft);
-    ammoLeft -= pistol;
+    const ammo = Math.min(p.load.ammo, Math.floor(ammoLeft / GUNS[w.type].mag));
+    ammoLeft -= ammo * GUNS[w.type].mag;
+    const pistol = Math.min(p.load.pistol, Math.floor(ammoLeft / GUNS.hg.mag));
+    ammoLeft -= pistol * GUNS.hg.mag;
     const medkits = Math.min(p.load.medkits, kitsLeft);
     kitsLeft -= medkits;
     Object.assign(f, {
       mercId: merc.id, traits: st.traits, trust: merc.trust, weaponId: w.id, weaponName: w.name, dmgMul: w.dmg, rofMul: w.rof,
       armorTaken: ar.taken, capacity: pk.capacity, ammo, pistol, medkits, ammoTaken: ammo, pistolTaken: pistol, medkitsTaken: medkits,
     });
+    // 1本ずつ差し込んでおく
+    if (f.ammo > 0) {
+      f.ammo -= 1;
+      f.roundsMain = GUNS[w.type].mag;
+    }
+    if (f.pistol > 0 && w.type !== 'hg') {
+      f.pistol -= 1;
+      f.roundsPistol = GUNS.hg.mag;
+    }
+    f.mag = f.roundsMain;
     return f;
   });
   // 「指揮」の特性を持つ隊員がいれば、全員の命中が上がる
@@ -444,8 +472,8 @@ export function switchBlocker(so: Sortie, id: number): string | null {
   if (!a || so.outcome) return '選べない';
   if (a.state !== 'fight' && a.state !== 'hide') return STATE_NAME[a.state];
   if (a.gun === 'hg') return '拳銃しか持っていない';
-  if (!a.sidearm && a.pistol <= 0) return '拳銃弾がない';
-  if (a.sidearm && a.ammo <= 0) return '主武器の弾がない';
+  if (!a.sidearm && a.pistol <= 0 && a.roundsPistol <= 0) return '拳銃の弾倉がない';
+  if (a.sidearm && a.ammo <= 0 && a.roundsMain <= 0) return '主武器の弾倉がない';
   return null;
 }
 
@@ -454,7 +482,6 @@ export function switchWeapon(so: Sortie, id: number): boolean {
   if (switchBlocker(so, id)) return false;
   const a = so.allies.find((x) => x.id === id)!;
   a.sidearm = !a.sidearm;
-  a.mag = GUNS[gunOf(a)].mag;
   a.reloadUntil = so.t + 0.8;
   a.outWarned = false;
   return true;
@@ -493,24 +520,47 @@ function hurtEnemy(so: Sortie, u: Fighter, target: Fighter, dmg: number) {
   else if (so.streak.n === 4) say(so, u.id, 'まとめて片付けた！');
 }
 
+/** 今の武器の弾倉に弾が残っているか */
+const loaded = (u: Fighter) => (u.sidearm ? u.roundsPistol : u.roundsMain) > 0;
+/** 今の武器の予備の弾倉の本数 */
+const spareMags = (u: Fighter) => (u.sidearm ? u.pistol : u.ammo);
+function useSpare(u: Fighter) {
+  if (u.sidearm) {
+    u.pistol -= 1;
+    u.roundsPistol = GUNS.hg.mag;
+  } else {
+    u.ammo -= 1;
+    u.roundsMain = GUNS[u.gun].mag;
+  }
+}
+
 function fire(so: Sortie, u: Fighter) {
   const r = so.r;
   const gid = gunOf(u);
   const gun = GUNS[gid];
   if (u.reloadUntil > so.t) return;
-  // 弾の残り：主武器の弾が切れたら拳銃へ。拳銃弾も切れたら撃てない
-  if (u.side === 'ally' && u[poolOf(gid)] <= 0) {
-    if (!u.sidearm && u.gun !== 'hg' && u.pistol > 0) {
+  if (u.side === 'enemy' && u.mag <= 0) {
+    u.mag = gun.mag;
+    u.reloadUntil = so.t + gun.reload;
+    return;
+  }
+  // 味方：差し込んだ弾倉が空なら、予備の弾倉でリロード。予備もなければ拳銃へ持ち替え
+  if (u.side === 'ally' && !loaded(u)) {
+    if (spareMags(u) > 0) {
+      useSpare(u);
+      u.reloadUntil = so.t + gun.reload * (u.traits.includes('quick') ? 0.6 : 1);
+      so.events.push({ kind: 'reload' });
+      return;
+    }
+    if (!u.sidearm && u.gun !== 'hg' && (u.pistol > 0 || u.roundsPistol > 0)) {
       u.sidearm = true;
-      u.mag = GUNS.hg.mag;
       u.reloadUntil = so.t + 0.8;
-      if (!u.outWarned) say(so, u.id, '弾切れ！ 拳銃に持ち替える');
+      if (!u.outWarned) say(so, u.id, '弾倉が尽きた！ 拳銃に持ち替える');
       u.outWarned = true;
       return;
     }
-    if (u.sidearm && u.ammo > 0 && u.gun !== 'hg') {
+    if (u.sidearm && u.gun !== 'hg' && (u.ammo > 0 || u.roundsMain > 0)) {
       u.sidearm = false;
-      u.mag = GUNS[u.gun].mag;
       u.reloadUntil = so.t + 0.8;
       return;
     }
@@ -550,15 +600,16 @@ function fire(so: Sortie, u: Fighter) {
   if (u.side === 'ally') {
     rof *= FIRE_MODE[so.fireMode].rof;
     if (u.state === 'hide') rof *= HIDE_ROF;
-    const pool = poolOf(gid);
-    u[pool] = Math.max(0, u[pool] - gun.ammo);
     if (!u.sidearm) {
       rof *= u.rofMul;
       dmg *= u.dmgMul;
     }
   }
   u.cool = (1 / rof) * r.range(0.85, 1.15);
-  u.mag -= 1;
+  if (u.side === 'ally') {
+    if (u.sidearm || u.gun === 'hg') u.sidearm ? (u.roundsPistol -= 1) : (u.roundsMain -= 1);
+    else u.roundsMain -= 1;
+  } else u.mag -= 1;
   u.shots += 1;
   // 機関銃は当たらなくても相手を押さえ込む（制圧）
   if (gid === 'mg') target.suppressedUntil = so.t + 1.2;
@@ -840,13 +891,13 @@ export function applySortie(prev: GameState, so: Sortie, m: Mission | undefined,
   // 持ち出した分を引き、生きて帰った隊員の残りを戻す（戦死した隊員の持ち物は失う）
   const tk = squadTaken(so);
   const back = so.allies.filter((a) => a.state !== 'dead');
-  s.resources.ammo = Math.max(0, s.resources.ammo - tk.ammo - tk.pistol) + back.reduce((x, a) => x + Math.floor(a.ammo) + Math.floor(a.pistol), 0);
+  s.resources.ammo = Math.max(0, s.resources.ammo - tk.ammo - tk.pistol) + back.reduce((x, a) => x + roundsLeft(a) + pistolRoundsLeft(a), 0);
   s.resources.medkit = Math.max(0, (s.resources.medkit ?? 0) - tk.medkits) + back.reduce((x, a) => x + a.medkits, 0);
   add('funds', so.kills * (4 + so.stars * 2));
   if (result === 'success' && m) {
     for (const [k, v] of Object.entries(m.rewards)) add(k as keyof Resources, v as number);
     // 依頼主からの補給（弾薬）
-    add('ammo', 15 + so.stars * 10);
+    add('ammo', 300 + so.stars * 200);
     s.missions = s.missions.filter((x) => x.id !== m.id);
   }
   const dead: string[] = [];
@@ -899,7 +950,7 @@ export function applySortie(prev: GameState, so: Sortie, m: Mission | undefined,
   const head = result === 'success' ? '任務成功' : result === 'fail' ? '任務失敗' : '撤退';
   s.noticeSeq += 1;
   s.notices = [...s.notices, { id: s.noticeSeq, at: now, text: `${head}：${so.title}（撃破 ${so.kills}${dead.length ? `・戦死 ${dead.join('・')}` : ''}）` }].slice(-20);
-  return { state: s, summary: { result, title: so.title, gained, dead, injured, recruits, ammoUsed: tk.ammo + tk.pistol - Math.floor(squadAmmo(so)) - Math.floor(squadPistol(so)), medkitsUsed: tk.medkits - squadKits(so), item, kills: so.kills, members } };
+  return { state: s, summary: { result, title: so.title, gained, dead, injured, recruits, ammoUsed: tk.ammo + tk.pistol - squadAmmo(so) - squadPistol(so), medkitsUsed: tk.medkits - squadKits(so), item, kills: so.kills, members } };
 }
 
 /** 任務に出せる傭兵 */

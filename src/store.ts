@@ -18,10 +18,10 @@ import { TUTORIAL } from './ui/tutorial';
 import type { FacilityId, GameState } from './core/types';
 import { mercCapacity, busyMercs, hqUpgradeTarget, startHqBuild } from './core/game';
 import { soldierOf } from './core/ops/gear';
-import { ITEM, craft, equip, packOf, type Slot } from './core/ops/equipment';
+import { ITEM, craft, equip, packOf, weaponOf, type Slot } from './core/ops/equipment';
 
 import {
-  DT, applySortie, candidates, createSortie, defaultLoad, loadBlocker, loadWeight, heal, setFireMode, switchWeapon, rescue, retreat as retreatSortie, step, toggleHide,
+  DT, applySortie, candidates, createSortie, defaultLoad, loadBlocker, loadRounds, loadWeight, heal, setFireMode, switchWeapon, rescue, retreat as retreatSortie, step, toggleHide,
   type FireMode, type Load, type Sortie, type SortieSummary, type SquadChoice,
 } from './core/ops/sortie';
 import { playEvents } from './ui/sound';
@@ -532,8 +532,12 @@ class Store {
   private freeStock(picks: SquadChoice[], except?: number) {
     const g = this.snap.game;
     const others = picks.filter((p) => p.mercId !== except);
+    const rounds = (p: SquadChoice) => {
+      const m = g.mercs.find((x) => x.id === p.mercId);
+      return m ? loadRounds(weaponOf(m).type, p.load) : 0;
+    };
     return {
-      ammo: Math.floor(g.resources.ammo) - others.reduce((a, p) => a + p.load.ammo + p.load.pistol, 0),
+      ammo: Math.floor(g.resources.ammo) - others.reduce((a, p) => a + rounds(p), 0),
       kits: Math.floor(g.resources.medkit ?? 0) - others.reduce((a, p) => a + p.load.medkits, 0),
     };
   }
@@ -543,9 +547,10 @@ class Store {
     const free = this.freeStock(picks, mercId);
     const last = this.lastLoads[mercId];
     const cap = packOf(m).capacity;
-    const load = last && loadWeight(last.ammo, last.medkits, last.pistol) <= cap && last.ammo + last.pistol <= free.ammo && last.medkits <= free.kits
+    const gun = weaponOf(m).type;
+    const load = last && loadWeight(gun, last.ammo, last.medkits, last.pistol) <= cap && loadRounds(gun, last) <= free.ammo && last.medkits <= free.kits
       ? last
-      : defaultLoad(cap, Math.max(0, free.ammo), Math.max(0, free.kits));
+      : defaultLoad(cap, gun, Math.max(0, free.ammo), Math.max(0, free.kits));
     return { mercId, load };
   }
 
@@ -581,12 +586,13 @@ class Store {
     if (!p || !m) return;
     const free = this.freeStock(prep.picks, mercId);
     const cap = packOf(m).capacity;
+    const gun = weaponOf(m).type;
     const next = { ...p.load, [kind]: Math.max(0, p.load[kind] + delta) };
-    if (next.ammo + next.pistol > free.ammo || next.medkits > free.kits) {
+    if (loadRounds(gun, next) > free.ammo || next.medkits > free.kits) {
       this.toast('本部の在庫が足りない', true);
       return;
     }
-    if (delta > 0 && loadWeight(next.ammo, next.medkits, next.pistol) > cap) {
+    if (delta > 0 && loadWeight(gun, next.ammo, next.medkits, next.pistol) > cap) {
       this.toast(`${m.name}のバックパックがいっぱい`, true);
       return;
     }

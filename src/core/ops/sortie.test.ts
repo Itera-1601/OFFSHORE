@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { createInitialState } from '../game';
 import type { Mission } from '../missions';
 import { rankOf, soldierOf } from './gear';
-import { ITEM, craft, craftBlocker, equip, packOf } from './equipment';
+import { ITEM, craft, craftBlocker, equip, packOf, weaponOf } from './equipment';
 import {
   DOWN_SEC, applySortie, createSortie, defaultLoad, heal, loadBlocker, loadWeight, rescue, retreat, runSortie, setFireMode, step,
-  squadAmmo, switchWeapon, toggleHide, type SquadChoice,
+  roundsLeft, switchWeapon, toggleHide, type SquadChoice,
 } from './sortie';
 
 const mission = (seed: number, stars = 1): Mission => ({
@@ -14,11 +14,11 @@ const mission = (seed: number, stars = 1): Mission => ({
 });
 const setup = (seed = 1, stars = 1, load?: { ammo: number; pistol: number; medkits: number }) => {
   const g = createInitialState(Date.now());
-  g.resources.ammo = 200;
+  g.resources.ammo = 5000;
   g.resources.medkit = 10;
   const m = mission(seed, stars);
   g.missions = [m];
-  const picks: SquadChoice[] = g.mercs.slice(0, 4).map((x) => ({ mercId: x.id, load: load ?? defaultLoad(packOf(x).capacity, 50, 2) }));
+  const picks: SquadChoice[] = g.mercs.slice(0, 4).map((x) => ({ mercId: x.id, load: load ?? defaultLoad(packOf(x).capacity, weaponOf(x).type, 600, 2) }));
   const so = createSortie(g, m, picks);
   return { g, m, so, picks };
 };
@@ -26,9 +26,12 @@ const setup = (seed = 1, stars = 1, load?: { ammo: number; pistol: number; medki
 describe('横スクロールの任務', () => {
   it('持ち物はバックパックの容量と本部の在庫までしか選べない', () => {
     const { g, picks } = setup();
-    for (const p of picks) expect(loadWeight(p.load.ammo, p.load.medkits, p.load.pistol)).toBeLessThanOrEqual(packOf(g.mercs.find((m) => m.id === p.mercId)!).capacity);
+    for (const p of picks) {
+      const mm = g.mercs.find((m) => m.id === p.mercId)!;
+      expect(loadWeight(weaponOf(mm).type, p.load.ammo, p.load.medkits, p.load.pistol)).toBeLessThanOrEqual(packOf(mm).capacity);
+    }
     expect(loadBlocker(g, picks)).toBeNull();
-    expect(loadBlocker(g, [{ mercId: g.mercs[0].id, load: { ammo: 80, pistol: 0, medkits: 0 } }])).toContain('荷物が多すぎる');
+    expect(loadBlocker(g, [{ mercId: g.mercs[0].id, load: { ammo: 50, pistol: 0, medkits: 0 } }])).toContain('荷物が多すぎる');
     expect(loadBlocker(g, [{ mercId: g.mercs[0].id, load: { ammo: 1, pistol: 0, medkits: 99 } }])).toBe('本部の救急キットが足りない');
   });
 
@@ -75,11 +78,15 @@ describe('横スクロールの任務', () => {
     expect(b.medkits).toBe(0);
   });
 
-  it('主武器の弾が切れると拳銃に持ち替える', () => {
-    const { so } = setup(1, 1, { ammo: 1, pistol: 8, medkits: 0 });
-    runSortie(so, 120);
-    expect(so.allies.some((a) => a.sidearm)).toBe(true);
-    expect(squadAmmo(so)).toBeLessThan(4);
+  it('弾倉が空になると予備でリロードし、主武器の弾倉が尽きると拳銃に持ち替える', () => {
+    const { so } = setup(1, 1, { ammo: 2, pistol: 3, medkits: 0 });
+    const a = so.allies[0];
+    expect(a.roundsMain).toBeGreaterThan(0);
+    expect(a.ammo).toBe(1);
+    runSortie(so, 200);
+    const switched = so.allies.find((x) => x.sidearm);
+    expect(switched).toBeDefined();
+    expect(roundsLeft(switched!)).toBe(0);
   });
 
   it('瀕死は放っておくと死に、救出すれば戦線離脱で助かる', () => {

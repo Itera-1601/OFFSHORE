@@ -18,8 +18,9 @@ export interface Gun {
   speed: number;
   /** 1発あたりの弾薬の消費 */
   ammo: number;
-  /** 弾倉の弾数とリロード秒数 */
+  /** 弾倉1本の弾数・重さと、リロード秒数 */
   mag: number;
+  magWeight: number;
   reload: number;
   /** 戦うときに取りたい敵との距離 */
   pref: number;
@@ -27,17 +28,17 @@ export interface Gun {
 }
 
 export const GUNS: Record<GunId, Gun> = {
-  hg: { id: 'hg', name: 'ハンドガン', short: '拳銃', range: [0.75, 0.35, 0.15], dmg: 10, rof: 1.4, coverDmg: 1, speed: 1.15, ammo: 0.04, mag: 12, reload: 1.2, pref: 200,
+  hg: { id: 'hg', name: 'ハンドガン', short: '拳銃', range: [0.75, 0.35, 0.15], dmg: 10, rof: 1.4, coverDmg: 1, speed: 1.15, ammo: 0.04, mag: 12, magWeight: 1, reload: 1.2, pref: 200,
     desc: '威力は低いが、軽い拳銃弾を使い減りも少ない。全員が予備として持つ' },
-  smg: { id: 'smg', name: 'サブマシンガン', short: 'SMG', range: [0.8, 0.5, 0.12], dmg: 7, rof: 3.5, coverDmg: 1, speed: 1.1, ammo: 0.05, mag: 30, reload: 2, pref: 190,
+  smg: { id: 'smg', name: 'サブマシンガン', short: 'SMG', range: [0.8, 0.5, 0.12], dmg: 7, rof: 3.5, coverDmg: 1, speed: 1.1, ammo: 0.05, mag: 30, magWeight: 8, reload: 2, pref: 190,
     desc: '前に出て近くの敵を連射で倒す。防弾ベストで被弾が少ない。遠くには当たらない' },
-  sg: { id: 'sg', name: 'ショットガン', short: '散弾', range: [0.9, 0.3, 0.08], dmg: 26, rof: 0.8, coverDmg: 3, speed: 1, ammo: 0.08, mag: 6, reload: 3, pref: 140,
+  sg: { id: 'sg', name: 'ショットガン', short: '散弾', range: [0.9, 0.3, 0.08], dmg: 26, rof: 0.8, coverDmg: 3, speed: 1, ammo: 0.08, mag: 6, magWeight: 8, reload: 3, pref: 140,
     desc: '最前線に出て近くの敵をまとめて撃ち倒す（周りにも当たる）。防弾ベストで被弾が少ない' },
-  ar: { id: 'ar', name: 'アサルトライフル', short: '小銃', range: [0.5, 0.7, 0.35], dmg: 10, rof: 2, coverDmg: 1.5, speed: 0.95, ammo: 0.05, mag: 30, reload: 2.4, pref: 340,
+  ar: { id: 'ar', name: 'アサルトライフル', short: '小銃', range: [0.5, 0.7, 0.35], dmg: 10, rof: 2, coverDmg: 1.5, speed: 0.95, ammo: 0.05, mag: 30, magWeight: 10, reload: 2.4, pref: 340,
     desc: '中くらいの距離で戦う。どの距離でもそこそこ使える' },
-  mg: { id: 'mg', name: '機関銃', short: '機関銃', range: [0.45, 0.4, 0.35], dmg: 8, rof: 4.5, coverDmg: 4, speed: 0.7, ammo: 0.11, mag: 80, reload: 5.5, pref: 420,
+  mg: { id: 'mg', name: '機関銃', short: '機関銃', range: [0.45, 0.4, 0.35], dmg: 8, rof: 4.5, coverDmg: 4, speed: 0.7, ammo: 0.11, mag: 80, magWeight: 25, reload: 5.5, pref: 420,
     desc: '後ろから弾をばらまき、撃った敵の連射を下げる（制圧）。命中は低め。弾を大量に使い、足が遅い' },
-  sr: { id: 'sr', name: '狙撃銃', short: '狙撃', range: [0.1, 0.45, 0.9], dmg: 50, rof: 0.35, coverDmg: 2, speed: 0.9, ammo: 0.15, mag: 5, reload: 3.6, pref: 540,
+  sr: { id: 'sr', name: '狙撃銃', short: '狙撃', range: [0.1, 0.45, 0.9], dmg: 50, rof: 0.35, coverDmg: 2, speed: 0.9, ammo: 0.15, mag: 5, magWeight: 6, reload: 3.6, pref: 540,
     desc: '一番後ろから一撃で倒す。遮蔽物の陰の敵にも効く。近いと当たらない' },
 };
 export const GUN_IDS = Object.keys(GUNS) as GunId[];

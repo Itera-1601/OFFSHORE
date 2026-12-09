@@ -6,7 +6,7 @@ import { GUNS, ROLE_OF, soldierOf, type GunId } from '../core/ops/gear';
 import { ITEM, armorOf, packOf, weaponOf } from '../core/ops/equipment';
 import {
   AREAS, AREA_NAME, AREA_W, FIRE_MODE, FIRE_MODES, MEDKIT_WEIGHT, OBJECTIVE_DESC, OBJECTIVE_NAME, STATE_NAME, WORLD_H, WORLD_W,
-  AMMO_WEIGHT, PISTOL_WEIGHT, candidates, gunOf, loadBlocker, loadWeight, squadAmmo, squadKits, squadPistol, squadTaken, switchBlocker, healBlocker, hideBlocker, objectiveOf, rescueBlocker, type Fighter, type Sortie,
+  PISTOL_WEIGHT, candidates, gunOf, loadBlocker, loadRounds, loadWeight, squadAmmo, squadKits, squadPistol, squadTaken, switchBlocker, healBlocker, hideBlocker, objectiveOf, rescueBlocker, type Fighter, type Sortie,
 } from '../core/ops/sortie';
 import { store, type Snapshot } from '../store';
 import { resName } from './format';
@@ -38,7 +38,10 @@ function Prep({ snap }: { snap: Snapshot }) {
   if (!m) return <p>任務が見つからない</p>;
   const obj = objectiveOf(m);
   const why = prep.picks.length === 0 ? '隊員を選ぶ' : loadBlocker(game, prep.picks);
-  const usedAmmo = prep.picks.reduce((a, p) => a + p.load.ammo + p.load.pistol, 0);
+  const usedAmmo = prep.picks.reduce((a, p) => {
+    const mm = game.mercs.find((x) => x.id === p.mercId);
+    return a + (mm ? loadRounds(weaponOf(mm).type, p.load) : 0);
+  }, 0);
   const usedKits = prep.picks.reduce((a, p) => a + p.load.medkits, 0);
   // 武器の種類ごとにまとめる
   const groups = TYPE_ORDER.map((t) => ({ t, list: cands.filter((c) => weaponOf(c).type === t) })).filter((g) => g.list.length > 0);
@@ -88,7 +91,8 @@ function Prep({ snap }: { snap: Snapshot }) {
               const st = soldierOf(merc);
               const w = weaponOf(merc);
               const cap = packOf(merc).capacity;
-              const wt = loadWeight(p.load.ammo, p.load.medkits, p.load.pistol);
+              const wt = loadWeight(w.type, p.load.ammo, p.load.medkits, p.load.pistol);
+              const gm = GUNS[w.type];
               return (
                 <div key={i} className="box" style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                   <span style={{ fontSize: 15 }}>
@@ -97,9 +101,9 @@ function Prep({ snap }: { snap: Snapshot }) {
                     <span className="amber" style={{ fontSize: 12 }}>　戦闘力 {st.power}</span>
                   </span>
                   <span className="good clip" style={{ fontSize: 12 }}>【{ROLE_OF[w.type]}】{w.name}（{GUNS[w.type].name}）・{armorOf(merc).name}</span>
-                  <Stepper label="弾" value={p.load.ammo} steps={[-5, -1, 1, 5]} onStep={(d) => store.opLoad(merc.id, 'ammo', d)} />
+                  <Stepper label={`弾倉（${gm.mag}発・重さ${gm.magWeight}）`} value={p.load.ammo} unit="本" steps={[-5, -1, 1, 5]} onStep={(d) => store.opLoad(merc.id, 'ammo', d)} />
                   <div style={{ display: 'flex', gap: 10 }}>
-                    <Stepper label="拳銃" value={p.load.pistol} steps={[-2, 2]} onStep={(d) => store.opLoad(merc.id, 'pistol', d)} />
+                    {w.type !== 'hg' && <Stepper label="拳銃の弾倉" value={p.load.pistol} unit="本" steps={[-1, 1]} onStep={(d) => store.opLoad(merc.id, 'pistol', d)} />}
                     <Stepper label="キット" value={p.load.medkits} steps={[-1, 1]} onStep={(d) => store.opLoad(merc.id, 'medkits', d)} />
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -112,7 +116,7 @@ function Prep({ snap }: { snap: Snapshot }) {
             })}
           </div>
           <span className="sub clip">
-            本部の在庫：弾薬 {Math.floor(game.resources.ammo)}（割り振り {usedAmmo}・兵器工廠で +{25 * levelOf(game, 'arsenal')}/時）・救急キット {Math.floor(game.resources.medkit ?? 0)}（割り振り {usedKits}）　重さ：弾1＝{AMMO_WEIGHT}、拳銃弾1＝{PISTOL_WEIGHT}、キット1＝{MEDKIT_WEIGHT}。装備は「装備」タブで替える
+            本部の在庫：弾薬 {Math.floor(game.resources.ammo)}発（割り振り {usedAmmo}発・兵器工廠で +{500 * levelOf(game, 'arsenal')}発/時）・救急キット {Math.floor(game.resources.medkit ?? 0)}（割り振り {usedKits}）　拳銃の弾倉は12発で重さ{PISTOL_WEIGHT}、キットは重さ{MEDKIT_WEIGHT}
           </span>
           <div style={{ display: 'flex', gap: 8, marginTop: 'auto' }}>
             <button type="button" className="btn big" onClick={() => store.opCancel()}>やめる</button>
@@ -126,14 +130,14 @@ function Prep({ snap }: { snap: Snapshot }) {
   );
 }
 
-function Stepper({ label, value, steps, onStep }: { label: string; value: number; steps: number[]; onStep: (d: number) => void }) {
+function Stepper({ label, value, unit, steps, onStep }: { label: string; value: number; unit?: string; steps: number[]; onStep: (d: number) => void }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-      <span style={{ fontSize: 14 }}>{label}</span>
+      <span style={{ fontSize: 13 }}>{label}</span>
       {steps.filter((d) => d < 0).map((d) => (
         <button key={d} type="button" className="btn step" onClick={() => onStep(d)} aria-label={`${label}を${-d}減らす`}>{d}</button>
       ))}
-      <span className="amber" style={{ fontSize: 19, minWidth: 30, textAlign: 'center' }}>{value}</span>
+      <span className="amber" style={{ fontSize: 18, minWidth: 30, textAlign: 'center' }}>{value}{unit && <small style={{ fontSize: 11 }}>{unit}</small>}</span>
       {steps.filter((d) => d > 0).map((d) => (
         <button key={d} type="button" className="btn step" onClick={() => onStep(d)} aria-label={`${label}を${d}増やす`}>+{d}</button>
       ))}
@@ -255,7 +259,7 @@ function Battle({ so, snap }: { so: Sortie; snap: Snapshot }) {
     .reduce((acc, a) => {
       const g = GUNS[gunOf(a)];
       const firing = so.enemies.some((e) => e.alive && e.awake && Math.abs(e.x - a.x) < 640);
-      return acc + (firing ? g.ammo * g.rof * FIRE_MODE[so.fireMode].rof * (a.state === 'hide' ? 0.4 : 1) : 0);
+      return acc + (firing ? g.rof * (gunOf(a) === a.gun ? a.rofMul : 1) * FIRE_MODE[so.fireMode].rof * (a.state === 'hide' ? 0.4 : 1) : 0);
     }, 0);
   const burn = burnOf(false);
   const pburn = burnOf(true);
@@ -276,11 +280,11 @@ function Battle({ so, snap }: { so: Sortie; snap: Snapshot }) {
           <span className="gb"><span style={{ width: `${enemyPct * 100}%`, background: '#ff6b5b' }} /></span>
         </div>
         <div className="gauge" aria-label={`弾薬 ${Math.floor(sAmmo)}/${tk.ammo}`}>
-          <span className="gl">主武器の弾 {Math.floor(sAmmo)}/{tk.ammo}{burn > 0 ? `（約${Math.max(0, Math.round(sAmmo / burn))}秒分）` : ''}</span>
+          <span className="gl">主武器 {sAmmo}/{tk.ammo}発{burn > 0 ? `（約${Math.max(0, Math.round(sAmmo / burn))}秒分）` : ''}</span>
           <span className="gb"><span style={{ width: `${tk.ammo ? (sAmmo / tk.ammo) * 100 : 0}%`, background: ammoPct < 0.25 ? '#ff6b5b' : '#f2b33d' }} /></span>
         </div>
         <div className="gauge small" aria-label={`拳銃弾 ${Math.floor(sPistol)}/${tk.pistol}`}>
-          <span className="gl">拳銃弾 {Math.floor(sPistol)}/{tk.pistol}{pburn > 0 ? `（約${Math.round(sPistol / pburn)}秒）` : ''}</span>
+          <span className="gl">拳銃 {sPistol}/{tk.pistol}発{pburn > 0 ? `（約${Math.round(sPistol / pburn)}秒）` : ''}</span>
           <span className="gb"><span style={{ width: `${tk.pistol ? (sPistol / tk.pistol) * 100 : 0}%`, background: '#cfd9e3' }} /></span>
         </div>
         <span className="stat">救急 <b>{sKits}</b></span>
@@ -349,10 +353,13 @@ function Battle({ so, snap }: { so: Sortie; snap: Snapshot }) {
               ) : (
                 <>
                   <span className="hpbig"><span style={{ width: `${(a.hp / a.maxHp) * 100}%`, background: hpColor(a.hp, a.maxHp) }} /></span>
-                  <span className="magbar" aria-label={`弾倉 ${a.mag}/${GUNS[gunOf(a)].mag}`}>
-                    <span style={{ width: `${a.reloadUntil > so.t ? 0 : (a.mag / GUNS[gunOf(a)].mag) * 100}%` }} />
+                  <span className="magbar" aria-label={`弾倉 ${a.sidearm ? a.roundsPistol : a.roundsMain}/${GUNS[gunOf(a)].mag}`}>
+                    <span style={{ width: `${a.reloadUntil > so.t ? 0 : ((a.sidearm ? a.roundsPistol : a.roundsMain) / GUNS[gunOf(a)].mag) * 100}%` }} />
                   </span>
-                  <small className={a.ammo < 3 && !a.sidearm ? 'bad' : ''}>弾 {Math.floor(a.ammo)}・拳銃 {Math.floor(a.pistol)}・キット {a.medkits}</small>
+                  <small className={a.ammo < 1 && !a.sidearm ? 'bad' : ''}>
+                    {a.gun !== 'hg' && <>{GUNS[a.gun].short} {a.roundsMain}/{GUNS[a.gun].mag}発・予備{a.ammo}本　</>}
+                    拳銃 {a.gun === 'hg' ? `${a.roundsMain}/12発・予備${a.ammo}本` : `${a.roundsPistol}/12発・予備${a.pistol}本`}・キット{a.medkits}
+                  </small>
                   <small>HP {Math.ceil(a.hp)}/{a.maxHp}・{STATE_NAME[a.state]}{a.inCover ? '・遮蔽の陰' : ''}{a.reloadUntil > so.t ? '・装填中' : ''}</small>
                 </>
               )}

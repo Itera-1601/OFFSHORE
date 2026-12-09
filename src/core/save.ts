@@ -46,6 +46,11 @@ export function loadGame(now: number): GameState {
               }
             }
           }
+          // 弾薬を「発」で数えるようにしたので、古いセーブの在庫を発に直す
+          if (s.econ < 3) {
+            s.econ = 3;
+            s.resources.ammo = Math.max(Math.round(s.resources.ammo * 20), 3000);
+          }
           return s as GameState;
         }
       }

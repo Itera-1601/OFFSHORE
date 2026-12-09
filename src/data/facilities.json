@@ -99,7 +99,7 @@
     },
     "timeSec": 30,
     "produces": {
-      "ammo": 25
+      "ammo": 500
     },
     "consumes": {
       "steel": 15,
