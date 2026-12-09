@@ -427,3 +427,46 @@ small.low, .low { color: #ff8f7a; font-size: calc(10.5px * var(--u)); }
 .grouphead { margin: calc(4px * var(--u)) 0 calc(2px * var(--u)); font-size: calc(12px * var(--u)); font-weight: 400; color: var(--muted, #8aa0b5); }
 .slot { margin-bottom: calc(6px * var(--u)); }
 .history { line-height: 1.6; }
+
+/* ───────── 暦 ───────── */
+.chip.date { color: var(--accent); background: #1d3a52; }
+.chip.raid { color: #ffb3a6; background: #3a1a17; border-color: #5a2a24; }
+.chip.raid b { color: #fff; font-weight: 400; }
+.mcard small.weeks { color: var(--text); }
+.rest {
+  margin-top: auto;
+  display: flex; flex-direction: column; align-items: center;
+  gap: calc(1px * var(--u));
+  background: #1d3a52; color: var(--text);
+  border: calc(2px * var(--u)) solid var(--accent);
+  padding: calc(5px * var(--u));
+  font-family: inherit; cursor: pointer;
+}
+.rest b { color: var(--accent); font-weight: 400; font-size: calc(15px * var(--u)); }
+.rest small { font-size: calc(10.5px * var(--u)); }
+.rest .good { color: #7fd08a; }
+.rest .bad { color: #ff9b8c; }
+.week-dim {
+  position: absolute; inset: 0; z-index: 30;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex; align-items: center; justify-content: center;
+}
+.week-report {
+  width: calc(300px * var(--u)); max-width: 92%;
+  background: var(--panel);
+  border: calc(2px * var(--u)) solid var(--accent);
+  padding: calc(8px * var(--u)) calc(10px * var(--u));
+  display: flex; flex-direction: column; gap: calc(5px * var(--u));
+}
+.week-head { display: flex; justify-content: space-between; align-items: baseline; gap: calc(6px * var(--u)); }
+.week-head h1 { margin: 0; font-size: calc(15px * var(--u)); font-weight: 400; color: var(--accent); }
+.week-head small { color: var(--muted); white-space: nowrap; }
+.week-cols { display: grid; grid-template-columns: 1fr 1fr; gap: calc(2px * var(--u)) calc(14px * var(--u)); margin: 0; }
+.week-cols .pair { display: flex; justify-content: space-between; }
+.week-cols dt, .week-cols dd { margin: 0; }
+.week-cols dd.neg { color: var(--bad); }
+.week-note { margin: 0; color: var(--muted); font-size: calc(10.5px * var(--u)); }
+.week-events { list-style: none; margin: 0; padding: calc(4px * var(--u)) 0 0; border-top: calc(1px * var(--u)) solid var(--line); }
+.week-events li { margin: calc(1px * var(--u)) 0; }
+.week-events li.hot { color: #ffb3a6; }
+.week-report .primary { margin: calc(2px * var(--u)) 0 0; }

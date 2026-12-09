@@ -12,6 +12,7 @@ import {
   DESERT_RISK_PER_HOUR, TRUST_ATK, TRUST_GAIN_PER_HOUR, TRUST_LOSS_HUNGRY_PER_HOUR, canFight, isInjured,
   isRecruited, makeMerc, trustTier, type Dept, type Merc,
 } from './people';
+import { WEEK_MS } from './clock';
 import { rng } from './rng';
 import {
   FACILITY, FACILITIES, RESOURCES, RESOURCE_IDS, emptyResources,
@@ -49,10 +50,14 @@ export function createInitialState(now: number): GameState {
     codex: [],
     econ: 5,
     ...dispatchDefaults(),
+    week: 0,
+    weekReport: null,
   };
   s.missions = [tutorialMission(now)];
   s.missionSeq = 1;
   equipDefaults(s);
+  // 時計は実時間で進まないので、最初から依頼ボードを埋めておく
+  refreshMissions(s, now);
   return s;
 }
 
@@ -72,7 +77,7 @@ export function tutorialMission(now: number): Mission {
     wave2: [],
     rewards: { funds: 400, steel: 150 },
     timeLimit: 150,
-    expiresAt: now + 24 * HOUR,
+    expiresAt: now + 8 * WEEK_MS,
     seed: 7,
   };
 }
@@ -210,6 +215,8 @@ export function rates(s: GameState): Rates {
 function advance(s: GameState, dtMs: number, at: number) {
   if (dtMs <= 0) return;
   const dtH = dtMs / HOUR;
+  /** 1週休んだときは生産が増える */
+  const prodH = dtH * (s.boost ?? 1);
   const r = s.resources;
   // 工廠以外の生産
   for (const p of s.platforms) {
@@ -218,7 +225,7 @@ function advance(s: GameState, dtMs: number, at: number) {
     for (const [k, v] of Object.entries(def.produces ?? {})) {
       const id = k as keyof Resources;
       const cap = capOf(s, id);
-      if (r[id] < cap) r[id] = Math.min(cap, r[id] + (v as number) * p.facility.level * dtH);
+      if (r[id] < cap) r[id] = Math.min(cap, r[id] + (v as number) * p.facility.level * prodH);
     }
   }
   // 食料の消費
@@ -243,16 +250,16 @@ function advance(s: GameState, dtMs: number, at: number) {
     s.analysis[s.analysisTarget] = (s.analysis[s.analysisTarget] ?? 0) + researchRate(s, at) * dtH;
   }
   // 兵器の修理（工廠と整備班で速くなる）
-  const rep = repairRate(s, at) * dtH;
+  const rep = repairRate(s, at) * dtH * (s.repairBoost ?? 1);
   for (const u of s.units) if (u.hp < 1) u.hp = Math.min(1, u.hp + rep);
   // 工廠：鋼材と電子部品から弾薬
   for (const p of s.platforms) {
     if (p.facility?.type !== 'arsenal' || p.job?.kind === 'upgrade') continue;
     const def = FACILITY.arsenal;
     const lv = p.facility.level;
-    const out = def.produces!.ammo! * lv * dtH;
-    const needSteel = def.consumes!.steel! * lv * dtH;
-    const needElec = def.consumes!.electronics! * lv * dtH;
+    const out = def.produces!.ammo! * lv * prodH;
+    const needSteel = def.consumes!.steel! * lv * prodH;
+    const needElec = def.consumes!.electronics! * lv * prodH;
     const room = Math.max(0, capOf(s, 'ammo') - r.ammo);
     const f = Math.max(0, Math.min(1, r.steel / needSteel, r.electronics / needElec, room / out));
     r.steel -= needSteel * f;

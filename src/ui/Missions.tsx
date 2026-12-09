@@ -3,7 +3,9 @@ import { MISSION_KIND_NAME, RECON_FUEL, reconChance } from '../core/missions';
 import { OBJECTIVE_DESC, OBJECTIVE_NAME, objectiveOf, placeOf } from '../core/ops/sortie';
 import type { Resources } from '../core/types';
 import { store, type Snapshot } from '../store';
-import { fmtNum, fmtTime, resColor, resName } from './format';
+import { fmtNum, resColor, resName } from './format';
+import { REST_PROD_MUL, REST_REPAIR_MUL, weeksLeft } from '../core/clock';
+import { salaryOf } from '../core/calendar';
 
 const stars = (n: number) => '★'.repeat(n) + '☆'.repeat(Math.max(0, 5 - n));
 
@@ -29,9 +31,7 @@ export function MissionsView({ snap }: { snap: Snapshot }) {
       <section className="center">
         <div className="center-head">
           <h2>依頼ボード</h2>
-          <small>
-            {game.missions.length < 4 ? `次の依頼まで ${fmtTime(Math.max(0, game.nextMissionAt - now))}・` : ''}司令部Lv{levelOf(game, 'hq')}で★{Math.min(5, 1 + levelOf(game, 'hq'))}まで
-          </small>
+          <small>1回の出撃＝1週・司令部Lv{levelOf(game, 'hq')}で★{Math.min(5, 1 + levelOf(game, 'hq'))}まで</small>
         </div>
         <div className="cards">
           {game.missions.map((m) => (
@@ -43,10 +43,10 @@ export function MissionsView({ snap }: { snap: Snapshot }) {
               <b>{m.title}</b>
               <small>依頼主：{m.client}{m.kind !== 'recon' ? `・${placeOf(m)}` : ''}</small>
               <Rewards r={m.rewards} />
-              <small>残り {fmtTime(m.expiresAt - now)}</small>
+              <small className="weeks">{weeksLeft(m.expiresAt - now) <= 1 ? '今週まで' : `あと${weeksLeft(m.expiresAt - now)}週`}</small>
             </button>
           ))}
-          {game.missions.length === 0 && <p className="desc">依頼がまだない。少し待とう。</p>}
+          {game.missions.length === 0 && <p className="desc">依頼がまだない。1週休むと届く。</p>}
         </div>
       </section>
       <aside className="panel">
@@ -80,13 +80,19 @@ export function MissionsView({ snap }: { snap: Snapshot }) {
         ) : (
           <>
             <h1>任務</h1>
-            <p className="desc">依頼を選ぶと詳細が出る。依頼は時間で入れ替わり、難しいほど報酬が多い。</p>
+            <p className="desc">依頼を選ぶと詳細が出る</p>
             <h2>最近の結果</h2>
             <ul className="reports">
-              {game.notices.filter((n) => /作戦|撤退|偵察/.test(n.text)).slice(-5).reverse().map((n) => (
+              {game.notices.filter((n) => /作戦|撤退|偵察/.test(n.text)).slice(-3).reverse().map((n) => (
                 <li key={n.id} className="desc">{n.text}</li>
               ))}
             </ul>
+            <button type="button" className="rest" onClick={() => store.restWeek()}>
+              <b>1週休む</b>
+              <small className="good">疲労 大きく回復</small>
+              <small className="good">生産 ×{REST_PROD_MUL}・修理 ×{REST_REPAIR_MUL}</small>
+              <small className="bad">収入なし・給料 -{fmtNum(salaryOf(game))}</small>
+            </button>
           </>
         )}
       </aside>

@@ -1,3 +1,4 @@
+import { WEEK_MS } from './clock';
 import { WEAPON, statsOf, powerOf, type Branch } from './military';
 import { rng, type Rng } from './rng';
 import type { Resources } from './types';
@@ -76,7 +77,8 @@ const INF_T2 = ['sa7x'];
 export const T2_SHARE = [0, 0, 0, 0.25, 0.5, 0.75];
 
 export const BOARD_SIZE = 4;
-export const MISSION_LIFETIME = 3 * 3_600_000;
+/** 依頼は4週で消える */
+export const MISSION_LIFETIME = 4 * WEEK_MS;
 export const MISSION_REFILL_MS = 5 * 60_000;
 
 export function generateMission(id: number, seed: number, now: number, maxStars: number): Mission {

@@ -3,10 +3,11 @@ import {
   beginDeploy, createBattle, deployTo, report, retreat, runToEnd, useSkill, type Battle, type SquadEntry,
 } from './core/battle';
 import { createDefense, defenseSetup } from './core/defense';
+import { closeWeekReport, endWeek } from './core/calendar';
 import {
   MIN_SORTIE_HP, applyBattle, applyDefense, assignDept, buildDefense, busyUnits, crewAtkMult, crewFor, markReportsRead,
   raidDue, setAnalysisTarget, startDispatch, upgradeDefense, createInitialState, fastForward, levelOf, resolveRecon, sortieBlocker,
-  squadLimit, startBuild, startExpand, startProduction, startUpgrade, tick,
+  squadLimit, startBuild, startExpand, startProduction, startUpgrade,
   type BattleSummary, type Result, type SquadPick,
 } from './core/game';
 import type { Hex } from './core/hex';
@@ -71,9 +72,9 @@ class Store {
   private sortieCrew: number[] = [];
 
   constructor() {
-    const now = Date.now();
     const existed = hasSave();
-    this.snap = { game: tick(loadGame(now), now), ui: { ...initialUI(), hasSave: existed }, now, battle: null, so: null, rev: 0 };
+    const game = loadGame(Date.now());
+    this.snap = { game, ui: { ...initialUI(), hasSave: existed }, now: game.lastTick, battle: null, so: null, rev: 0 };
   }
 
   get = () => this.snap;
@@ -125,7 +126,7 @@ class Store {
 
   newGame() {
     clearSave();
-    this.snap = { ...this.snap, game: createInitialState(Date.now()), ui: { ...initialUI(), screen: 'game', hasSave: true }, battle: null, so: null };
+    this.snap = { ...this.snap, game: createInitialState(Date.now() /* 種に使うだけ */), ui: { ...initialUI(), screen: 'game', hasSave: true }, battle: null, so: null };
     this.save();
     this.emit();
   }
@@ -142,7 +143,7 @@ class Store {
 
   private setGame(game: GameState) {
     const seenBefore = this.snap.game.noticeSeq;
-    this.snap = { ...this.snap, game, now: Date.now() };
+    this.snap = { ...this.snap, game, now: game.lastTick };
     if (game.noticeSeq > seenBefore && this.snap.ui.mode === 'base') {
       const latest = game.notices[game.notices.length - 1];
       this.toast(latest.text);
@@ -150,13 +151,26 @@ class Store {
     this.emit();
   }
 
+  /** 時計は実時間では進まない（任務か「1週休む」で進む） */
   update() {
-    this.setGame(tick(this.snap.game, Date.now()));
-    const { ui, game } = this.snap;
-    if (ui.screen === 'game' && ui.mode === 'base' && !ui.result && raidDue(game, Date.now())) {
-      this.toast('襲撃！ 敵が上陸してくる', true);
-      this.startDefense();
-    }
+    // 何もしない。以前はここで実時間ぶん生産を進めていた
+  }
+
+  /** ゲームの中の今の時刻 */
+  private clock() {
+    return this.snap.game.lastTick;
+  }
+
+  /** 1週休む */
+  restWeek() {
+    if (this.snap.game.weekReport) return;
+    this.setGame(endWeek(this.snap.game, { rest: true }));
+    this.save();
+  }
+
+  closeWeekReport() {
+    this.setGame(closeWeekReport(this.snap.game));
+    this.save();
   }
 
   save() {
@@ -192,18 +206,18 @@ class Store {
   }
 
   private fresh() {
-    return tick(this.snap.game, Date.now());
+    return this.snap.game;
   }
 
   // ---------- 基地 ----------
   upgrade(h: Hex) {
-    this.apply(startUpgrade(this.fresh(), h, Date.now()));
+    this.apply(startUpgrade(this.fresh(), h, this.clock()));
   }
   build(h: Hex, type: FacilityId) {
-    this.apply(startBuild(this.fresh(), h, type, Date.now()));
+    this.apply(startBuild(this.fresh(), h, type, this.clock()));
   }
   hqBuild(type: FacilityId) {
-    this.apply(startHqBuild(this.fresh(), type, Date.now()));
+    this.apply(startHqBuild(this.fresh(), type, this.clock()));
   }
   hqUpgrade(type: FacilityId) {
     const t = hqUpgradeTarget(this.fresh(), type);
@@ -214,13 +228,13 @@ class Store {
     this.upgrade({ q: t.q, r: t.r });
   }
   expand(h: Hex) {
-    this.apply(startExpand(this.fresh(), h, Date.now()));
+    this.apply(startExpand(this.fresh(), h, this.clock()));
   }
   produce(weaponId: string) {
-    this.apply(startProduction(this.fresh(), weaponId, Date.now()));
+    this.apply(startProduction(this.fresh(), weaponId, this.clock()));
   }
   fastForward(ms: number) {
-    this.setGame(fastForward(this.snap.game, ms, Date.now()));
+    this.setGame(fastForward(this.snap.game, ms, this.clock()));
     this.save();
   }
   reset() {
@@ -323,13 +337,13 @@ class Store {
   sortie() {
     const g = this.fresh();
     const m = this.mission();
-    const why = sortieBlocker(g, m, this.snap.ui.squad, Date.now());
+    const why = sortieBlocker(g, m, this.snap.ui.squad, this.clock());
     if (why || !m) {
       this.toast(why ?? '任務を選んでいない', true);
       return;
     }
     this.sortieSquad = this.snap.ui.squad;
-    const crew = crewFor(g, this.sortieSquad.length, Date.now());
+    const crew = crewFor(g, this.sortieSquad.length, this.clock());
     this.sortieCrew = crew.map((c) => c.id);
     const b = createBattle(m, this.entriesFor(g, this.sortieSquad, crew));
     beginDeploy(b);
@@ -343,7 +357,7 @@ class Store {
     if (!m) return;
     const squad = this.snap.ui.squad;
     const g0 = this.fresh();
-    const r = startDispatch(g0, m.id, squad, Date.now(), (mission, crew) => {
+    const r = startDispatch(g0, m.id, squad, this.clock(), (mission, crew) => {
       const b = createBattle(mission, this.entriesFor(g0, squad, crew));
       runToEnd(b);
       return report(b);
@@ -405,7 +419,7 @@ class Store {
 
   recon(id: number) {
     const m = this.snap.game.missions.find((x) => x.id === id)!;
-    const { state, summary } = resolveRecon(this.fresh(), id, Date.now());
+    const { state, summary } = resolveRecon(this.fresh(), id, this.clock());
     this.setGame(state);
     this.save();
     this.setUI({ result: { ...summary, title: m.title }, missionId: null });
@@ -413,7 +427,7 @@ class Store {
 
   // ---------- 人材と解析 ----------
   assign(mercId: number, dept: import('./core/people').Dept) {
-    this.apply(assignDept(this.fresh(), mercId, dept, Date.now()));
+    this.apply(assignDept(this.fresh(), mercId, dept, this.clock()));
   }
 
   analyze(weaponId: string | null) {
@@ -434,7 +448,7 @@ class Store {
   garrison(): { picks: SquadPick[]; entries: SquadEntry[]; crewIds: number[] } {
     const g = this.snap.game;
     const raid = g.raid;
-    const crew = crewFor(g, squadLimit(g), Date.now());
+    const crew = crewFor(g, squadLimit(g), this.clock());
     const busy = busyUnits(g);
     const units = [...g.units]
       .filter((u) => u.hp >= MIN_SORTIE_HP && !busy.has(u.uid))
@@ -503,8 +517,8 @@ class Store {
     if (!b || !b.outcome || this.snap.ui.result) return;
     const r = report(b);
     const { state, summary } = b.defense
-      ? applyDefense(this.snap.game, r, this.sortieSquad, Date.now(), this.sortieCrew)
-      : applyBattle(this.snap.game, b.mission.id, r, this.sortieSquad, Date.now(), this.sortieCrew);
+      ? applyDefense(this.snap.game, r, this.sortieSquad, this.clock(), this.sortieCrew)
+      : applyBattle(this.snap.game, b.mission.id, r, this.sortieSquad, this.clock(), this.sortieCrew);
     this.setGame(state);
     this.save();
     this.setUI({ result: { ...summary, title: b.mission.title } });
@@ -522,7 +536,7 @@ class Store {
   // ───────── 任務（横スクロールの戦闘） ─────────
 
   private bump() {
-    this.snap = { ...this.snap, rev: this.snap.rev + 1, now: Date.now() };
+    this.snap = { ...this.snap, rev: this.snap.rev + 1, now: this.clock() };
     this.emit();
   }
 
@@ -557,9 +571,9 @@ class Store {
 
   opPrepare(missionId: number) {
     const g = this.snap.game;
-    const cands = candidates(g, Date.now(), busyMercs(g))
+    const cands = candidates(g, this.clock(), busyMercs(g))
       // 疲れている隊員は後回しにする
-      .map((m) => ({ m, p: soldierOf(m).power * FATIGUE_MUL[tierOf(fatigueOf(g, m, Date.now()))].acc }))
+      .map((m) => ({ m, p: soldierOf(m).power * FATIGUE_MUL[tierOf(fatigueOf(g, m, this.clock()))].acc }))
       .sort((a, b) => b.p - a.p)
       .slice(0, 4);
     const picks: SquadChoice[] = [];
@@ -647,7 +661,7 @@ class Store {
       this.toast(why, true);
       return;
     }
-    this.snap = { ...this.snap, so: createSortie(g, m, prep.picks) };
+    this.snap = { ...this.snap, so: createSortie(g, m, prep.picks, this.clock()) };
     this.setUI({ opPrep: null, opSel: null });
   }
 
@@ -713,8 +727,9 @@ class Store {
     if (!so || this.snap.ui.opSummary) return;
     const g = this.snap.game;
     const m = g.missions.find((x) => x.id === so.missionId);
-    const { state, summary } = applySortie(g, so, m, Date.now(), mercCapacity(g));
-    this.setGame(state);
+    const { state, summary } = applySortie(g, so, m, this.clock(), mercCapacity(g));
+    // 任務1回＝1週。帰ってきたら1週を終える（報告は基地に戻ってから出す）
+    this.setGame(endWeek(state, { base: g.resources }));
     this.save();
     this.setUI({ opSummary: summary });
   }

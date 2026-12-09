@@ -6,6 +6,9 @@ import type { GameState } from './types';
 
 const KEY = 'offshore-save-v1';
 
+/** 古いセーブを消して最初からにしたとき true（画面で一度知らせる） */
+export let resetNotice = false;
+
 export function loadGame(now: number): GameState {
   try {
     const raw = localStorage.getItem(KEY);
@@ -63,6 +66,14 @@ export function loadGame(now: number): GameState {
           if (s.econ < 5) {
             s.econ = 5;
             s.resources.medkit = Math.max(s.resources.medkit ?? 0, 10);
+          }
+          // 暦（任務1回＝1週）に切り替える前のセーブは引き継がない。最初から始める
+          if (typeof s.week !== 'number') {
+            const fresh = createInitialState(now);
+            fresh.notices = [{ id: 1, at: now, text: '新しい暦の仕組みに切り替えたため、最初から始めます' }];
+            fresh.noticeSeq = 1;
+            resetNotice = true;
+            return fresh;
           }
           return s as GameState;
         }

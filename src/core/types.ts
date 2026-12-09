@@ -117,6 +117,14 @@ export interface GameState {
   dispatchSeq: number;
   reports: ReportEntry[];
   reportSeq: number;
+  // 暦（任務1回＝1週）
+  /** 0 が 1月 第1週 */
+  week: number;
+  /** 帰ってきたとき・休んだときに出す「この1週間の基地」 */
+  weekReport: import('./calendar').WeekReport | null;
+  /** 1週休んでいる間だけ付く、生産と修理の倍率 */
+  boost?: number;
+  repairBoost?: number;
 }
 
 export const emptyResources = (): Resources => ({

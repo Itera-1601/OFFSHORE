@@ -1,3 +1,4 @@
+import { PER_WEEK } from '../core/clock';
 import { headcount, mercCapacity } from '../core/game';
 import { TRUST_NAME, isInjured, isRecruited, originOf, trustTier } from '../core/people';
 import { GUNS, TRAIT_DESC, TRAIT_NAME, aptOf, battleStats, growthOf, soldierOf } from '../core/ops/gear';
@@ -89,7 +90,7 @@ export function PeopleView({ snap }: { snap: Snapshot }) {
         <h2>戦闘力とランク</h2>
         <p className="desc">ランクは戦闘力で決まる（D：〜29、C：30〜、B：45〜、A：60〜、S：75〜）。戦闘力が高いほど、HP・命中・一発の威力・足の速さがまとめて上がる。任務で敵を倒すほど経験がたまり、少しずつ伸びる（最大 +30）。数字は小銃を持ったときのもの。</p>
         <h2>疲労</h2>
-        <p className="desc">出撃するたびに疲労がたまる（戦いが長いほど・傷を負うほど多い）。疲れ（35〜）で命中・足・威力が少し、限界（70〜）で大きく下がる。限界のまま出撃させると信頼度も下がる。1時間に {recoveryPerHour(game)} ずつ抜ける（医務室のレベルで早くなる）。</p>
+        <p className="desc">出撃するたびに疲労がたまる（戦いが長いほど・傷を負うほど多い）。疲れ（35〜）で命中・足・威力が少し、限界（70〜）で大きく下がる。限界のまま出撃させると信頼度も下がる。1週に {Math.round(recoveryPerHour(game) * PER_WEEK)} ずつ抜け、「1週休む」と全員から大きく抜ける（医務室のレベルで早くなる）。</p>
         <h2>得意な武器</h2>
         <p className="desc">傭兵ごとに1つ。得意な武器を持たせると、命中 ×1.15・威力 ×1.1・リロードが速くなる。装備のタブで付け替える。</p>
         <h2>特性</h2>

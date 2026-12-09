@@ -32,8 +32,8 @@ export const TUTORIAL: TutorialStep[] = [
     done: (s) => (hq(s)?.facility?.level ?? 1) >= 2 || hq(s)?.job?.kind === 'upgrade',
   },
   {
-    title: '工事は時間で進む',
-    text: '工事は同時に2件まで。アプリを閉じている間も、最大12時間ぶん進む。待つ間に傭兵を確かめよう。',
+    title: '時間は週で進む',
+    text: '任務に1回出るか「1週休む」と、1週進む。工事も生産も週ごとに進む。工事は同時に2件まで。',
     pos: 'center',
   },
   {

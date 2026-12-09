@@ -12,6 +12,8 @@ import { OpsScreen } from './Ops';
 import { PeopleView } from './People';
 import { GearView } from './Gear';
 import { fmtDuration, fmtNum, fmtTime, resColor, resName, signed } from './format';
+import { PER_WEEK, dateOf, weeksToRaid } from '../core/clock';
+import { salaryOf } from '../core/calendar';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'base', label: '本部' },
@@ -49,6 +51,7 @@ export function App() {
       {tab === 'missions' && <MissionsView snap={snap} />}
       {tab === 'people' && <PeopleView snap={snap} />}
       {tab === 'gear' && <GearView snap={snap} />}
+      {game.weekReport && <WeekReportView game={game} />}
       <TutorialOverlay />
       {toast}
       <nav className="tabs">
@@ -65,7 +68,8 @@ export function App() {
 function TopBar({ game }: { game: GameState }) {
   return (
     <header className="topbar">
-      <span className="brand">OFFSHORE</span>
+      <span className="chip date">{dateOf(game.week).label}</span>
+      <span className="chip raid">襲撃まで <b>{weeksToRaid(game.week)}</b>週</span>
       {RESOURCES.filter((r) => SHOWN.includes(r.id)).map((r) => {
         const v = game.resources[r.id];
         const full = v >= capOf(game, r.id);
@@ -202,18 +206,20 @@ function FacilityPanel({ game, id, now }: { game: GameState; id: FacilityId; now
 
 function Overview({ game }: { game: GameState }) {
   const [confirmReset, setConfirmReset] = useState(false);
-  const r = rates(game).perHour;
+  const perHour = rates(game).perHour;
+  const r = Object.fromEntries(Object.entries(perHour).map(([k, v]) => [k, Math.round(v * PER_WEEK)])) as Resources;
+  const salary = salaryOf(game);
   const hungry = r.food < 0 && game.resources.food < 50;
   return (
     <>
       <h1>本部</h1>
-      <p className="desc">施設を選ぶと、強化や建設ができる。工事は時間で進み、アプリを閉じている間も進む。</p>
+      <p className="desc">施設を選ぶと、強化や建設ができる。任務か「1週休む」で1週進む。</p>
       <dl className="stats">
         <dt>司令部</dt><dd>Lv{hqLevel(game)}</dd>
         <dt>工事</dt><dd>{activeJobs(game)} / {BUILD_SLOTS} 件</dd>
         <dt>傭兵</dt><dd>{game.mercs.length} / {mercCapacity(game)} 人</dd>
       </dl>
-      <h2>毎時の収支</h2>
+      <h2>毎週の収支</h2>
       <dl className="stats">
         {RESOURCES.filter((x) => SHOWN.includes(x.id) && r[x.id] !== 0).map((x) => (
           <span key={x.id} className="pair">
@@ -221,6 +227,12 @@ function Overview({ game }: { game: GameState }) {
             <dd className={r[x.id] < 0 ? 'neg' : ''}>{signed(r[x.id])}</dd>
           </span>
         ))}
+        {salary > 0 && (
+          <span className="pair">
+            <dt>給料</dt>
+            <dd className="neg">{signed(-salary)}</dd>
+          </span>
+        )}
       </dl>
       {hungry && <p className="reason">食料が尽きそう。養殖プラントを強化しよう。</p>}
       <h2>最近の出来事</h2>
@@ -235,8 +247,6 @@ function Overview({ game }: { game: GameState }) {
       </div>
       <h2>テスト用</h2>
       <div className="dev">
-        <button type="button" className="small" onClick={() => store.fastForward(10 * 60_000)}>+10分</button>
-        <button type="button" className="small" onClick={() => store.fastForward(60 * 60_000)}>+1時間</button>
         <button
           type="button"
           className={`small${confirmReset ? ' danger' : ''}`}
@@ -251,5 +261,38 @@ function Overview({ game }: { game: GameState }) {
         </button>
       </div>
     </>
+  );
+}
+
+// ───────── 任務から帰ったとき・休んだとき：この1週間の基地 ─────────
+
+function WeekReportView({ game }: { game: GameState }) {
+  const rep = game.weekReport!;
+  const shown = RESOURCES.filter((x) => SHOWN.includes(x.id) && rep.delta[x.id]);
+  return (
+    <div className="week-dim">
+      <div className="week-report" role="dialog" aria-label="この1週間の基地">
+        <div className="week-head">
+          <h1>{rep.rested ? '休んだ1週間' : 'この1週間の基地'}</h1>
+          <small>{rep.from} → {rep.to}</small>
+        </div>
+        <dl className="week-cols">
+          {shown.map((x) => (
+            <span key={x.id} className="pair">
+              <dt>{x.name}</dt>
+              <dd className={(rep.delta[x.id] ?? 0) < 0 ? 'neg' : ''}>{signed(rep.delta[x.id] ?? 0)}</dd>
+            </span>
+          ))}
+          {shown.length === 0 && <p className="desc">資源の増減なし</p>}
+        </dl>
+        <p className="week-note">資金は {rep.reward ? `報酬 ${signed(rep.reward)}・` : ''}給料 {signed(-rep.salary)}</p>
+        <ul className="week-events">
+          {rep.events.map((e, i) => (
+            <li key={i} className={/襲撃/.test(e) ? 'hot' : ''}>{e}</li>
+          ))}
+        </ul>
+        <button type="button" className="primary" onClick={() => store.closeWeekReport()}>OK</button>
+      </div>
+    </div>
   );
 }
