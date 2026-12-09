@@ -1,3 +1,4 @@
+import { originOf } from '../core/people';
 import { useState } from 'react';
 import { levelOf } from '../core/game';
 import { GUNS, ROLE_OF, aptOf, mark, soldierOf } from '../core/ops/gear';
@@ -153,7 +154,7 @@ function EquipPanel({ game, mercId }: { game: GameState; mercId: number }) {
   return (
     <>
       <h1><Rank power={st.power} size={18} />{m.name}</h1>
-      <p className="kv">戦闘力 {st.power}・得意 <span className={apt === wt ? 'good' : 'amber'}>{GUNS[apt].name}</span>{apt === wt ? '（持っている）' : ''}</p>
+      <p className="kv">{originOf(m) ? `${originOf(m)}出身・` : ''}戦闘力 {st.power}・得意 <span className={apt === wt ? 'good' : 'amber'}>{GUNS[apt].name}</span>{apt === wt ? '（持っている）' : ''}</p>
       {slots.map(({ slot, cur, list }) => {
         const options = list.filter((i) => (game.armory[i.id] ?? 0) > 0 && i.id !== cur?.id);
         return (

@@ -1,5 +1,5 @@
 import { headcount, mercCapacity } from '../core/game';
-import { TRUST_NAME, isInjured, isRecruited, trustTier } from '../core/people';
+import { TRUST_NAME, isInjured, isRecruited, originOf, trustTier } from '../core/people';
 import { GUNS, TRAIT_DESC, TRAIT_NAME, aptOf, battleStats, growthOf, soldierOf } from '../core/ops/gear';
 import type { Snapshot } from '../store';
 import { fmtTime } from './format';
@@ -36,6 +36,7 @@ export function PeopleView({ snap }: { snap: Snapshot }) {
                     <b>
                       <Rank power={st.power} />
                       {m.name}
+                      {originOf(m) && <small className="sub">　{originOf(m)}</small>}
                       {m.fromPrisoner && <small className="tag">元捕虜</small>}
                     </b>
                     <small className="apts">
