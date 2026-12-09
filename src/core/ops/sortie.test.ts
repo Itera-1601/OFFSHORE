@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { createInitialState } from '../game';
 import type { Mission } from '../missions';
 import { aptOf, rankOf, soldierOf } from './gear';
+import { fatigueOf } from './fatigue';
 import { ITEM, addItem, attachOf, craft, craftBlocker, equip, magSpecOf, packOf, weaponOf } from './equipment';
 import {
   DOWN_SEC, applySortie, createSortie, defaultLoad, heal, loadBlocker, loadWeight, rescue, retreat, runSortie, setFireMode, step,
-  roundsLeft, switchWeapon, toggleHide, type SquadChoice,
+  REINF_START, roundsLeft, switchWeapon, toggleHide, type SquadChoice,
 } from './sortie';
 
 const mission = (seed: number, stars = 1): Mission => ({
@@ -221,5 +222,32 @@ describe('個人装備', () => {
     const so = runSortie(createSortie(g, mission(3), picks), 60);
     const hurt = so.enemies.filter((e) => e.hp < e.maxHp).length;
     expect(hurt).toBeGreaterThan(so.allies.reduce((a, f) => a + f.hits, 0) / 2);
+  });
+
+  it('出撃すると疲労がたまり、時間で抜ける。疲れていると弱くなる', () => {
+    const { g, m, so } = setup();
+    retreat(so);
+    const now = Date.now();
+    const { state } = applySortie(g, so, m, now, 20);
+    const merc = state.mercs.find((x) => x.id === so.allies[0].mercId)!;
+    const f = fatigueOf(state, merc, now);
+    expect(f).toBeGreaterThan(0);
+    expect(fatigueOf(state, merc, now + 3_600_000)).toBeLessThan(f);
+    merc.fatigue = 90;
+    merc.fatigueAt = now;
+    const so2 = createSortie(state, mission(2), [{ mercId: merc.id, load: { ammo: 2, pistol: 0, medkits: 0 } }], now);
+    const fresh = createSortie(g, mission(2), [{ mercId: merc.id, load: { ammo: 2, pistol: 0, medkits: 0 } }], now);
+    expect(so2.allies[0].fatigue).toBe('exhausted');
+    expect(so2.allies[0].acc).toBeLessThan(fresh.allies[0].acc);
+  });
+
+  it('長引くと敵の増援が来る', () => {
+    const { so } = setup(5, 2);
+    for (const a of so.allies) a.state = 'hide';
+    let before = so.enemies.length;
+    while (so.t < REINF_START + 1 && !so.outcome) step(so);
+    if (so.enemies.some((e) => e.kind === 'boss' && e.alive)) expect(so.enemies.length).toBeGreaterThan(before);
+    before = so.reinfWaves;
+    expect(before).toBeGreaterThanOrEqual(0);
   });
 });

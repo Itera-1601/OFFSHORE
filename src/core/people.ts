@@ -14,6 +14,8 @@ export interface Merc {
   fromPrisoner: boolean;
   desertRisk: number; // 1 に達すると脱走
   exp?: number; // 任務の経験（10ごとに戦闘力 +1）
+  fatigue?: number; // 疲労（0〜100）。fatigueAt の時点の値
+  fatigueAt?: number;
   gear?: import('./ops/equipment').Gear; // 個人装備
 }
 

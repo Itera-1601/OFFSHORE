@@ -3,6 +3,7 @@ import { makeMerc, trustTier, type Merc } from '../people';
 import type { Mission } from '../missions';
 import type { GameState, Resources } from '../types';
 import { APT_BONUS, GUNS, aptOf, bandOf, battleStats, soldierOf, type GunId, type TraitId } from './gear';
+import { FATIGUE_MUL, addFatigue, fatigueGain, fatigueOf, tierOf, type FatigueTier } from './fatigue';
 import { ITEM, SIDEARM, addItem, armorOf, attachOf, magSpecOf, packOf, rewardItem, weaponOf, type MagSpec, type WeaponDef } from './equipment';
 
 /**
@@ -39,8 +40,8 @@ const ALLY_DMG = 1.4;
 const ENEMY_DMG = 0.5;
 /** 瀕死のときに撃たれると死ぬ確率 */
 const FATAL_CHANCE = 0.4;
-const HIDE_TAKEN = 0.35;
-const HIDE_ROF = 0.4;
+const HIDE_TAKEN = 0.55;
+const HIDE_ROF = 0.35;
 const MEDKIT_HEAL = 55;
 
 /** 部隊の射撃方針：弾薬の減り方を戦闘中に調整する */
@@ -122,6 +123,8 @@ export interface Fighter {
   roundsPistol: number;
   medkitsTaken: number;
   dry: boolean;
+  /** 出撃したときの疲れ */
+  fatigue: FatigueTier;
   /** 主武器の弾倉1本の弾数（拡張マガジンで増える） */
   magSize: number;
   /** 得意な武器を持っている */
@@ -145,6 +148,8 @@ export interface Fighter {
   area: number;
   awake: boolean;
   rusher: boolean;
+  /** 増援で来た敵 */
+  reinf?: boolean;
   alive: boolean;
 }
 
@@ -202,6 +207,9 @@ export interface Sortie {
   seed: number;
   r: Rng;
   t: number;
+  /** 次に増援が来る時刻 */
+  nextReinf: number;
+  reinfWaves: number;
   squadX: number;
   area: number;
   allies: Fighter[];
@@ -233,7 +241,7 @@ export interface SquadChoice {
 function blank(id: number, side: 'ally' | 'enemy', name: string, gun: GunId, x: number, y: number, hp: number, power: number, acc: number, speed: number): Fighter {
   return {
     id, side, name, gun, x, y, hp, maxHp: hp, power, acc, speed, cool: 0.5 + (id % 5) * 0.2, mag: GUNS[gun].mag, reloadUntil: 0,
-    traits: [], trust: 50, state: 'fight', downUntil: 0, rescueOf: null, inCover: false, suppressedUntil: 0, moving: false, sidearm: false, weaponId: '', weaponName: '', dmgMul: 1, rofMul: 1, armorTaken: 1, capacity: 0, ammo: 0, pistol: 0, medkits: 0, ammoTaken: 0, pistolTaken: 0, roundsMain: 0, roundsPistol: 0, medkitsTaken: 0, dry: false, outWarned: false, magSize: GUNS[gun].mag, apt: false, attAcc: [1, 1, 1], stealth: 1, reloadMul: 1, seeCover: false, attachName: '', shots: 0, hits: 0, dmgDealt: 0, dmgTaken: 0, carriedBy: null, lowWarned: false, kills: 0,
+    traits: [], trust: 50, state: 'fight', downUntil: 0, rescueOf: null, inCover: false, suppressedUntil: 0, moving: false, sidearm: false, weaponId: '', weaponName: '', dmgMul: 1, rofMul: 1, armorTaken: 1, capacity: 0, ammo: 0, pistol: 0, medkits: 0, ammoTaken: 0, pistolTaken: 0, roundsMain: 0, roundsPistol: 0, medkitsTaken: 0, dry: false, outWarned: false, fatigue: 'fresh', magSize: GUNS[gun].mag, apt: false, attAcc: [1, 1, 1], stealth: 1, reloadMul: 1, seeCover: false, attachName: '', shots: 0, hits: 0, dmgDealt: 0, dmgTaken: 0, carriedBy: null, lowWarned: false, kills: 0,
     kind: 'grunt', area: 0, awake: side === 'ally', rusher: false, alive: true,
   };
 }
@@ -293,7 +301,7 @@ export const squadTaken = (so: Sortie) => so.allies.reduce((a, f) => ({
 export const gunOf = (f: Fighter): GunId => (f.sidearm ? 'hg' : f.gun);
 /** その武器が使う弾（拳銃は拳銃弾、ほかは主武器の弾） */
 
-export function createSortie(s: GameState, m: Mission, picks: SquadChoice[]): Sortie {
+export function createSortie(s: GameState, m: Mission, picks: SquadChoice[], now = Date.now()): Sortie {
   const r = rng(m.seed ^ 0x51de);
   let ammoLeft = Math.floor(s.resources.ammo);
   let kitsLeft = Math.floor(s.resources.medkit ?? 0);
@@ -307,7 +315,9 @@ export function createSortie(s: GameState, m: Mission, picks: SquadChoice[]): So
     const at = attachOf(merc);
     const sp = magSpecOf(merc);
     const apt = aptOf(merc) === w.type;
-    const f = blank(i + 1, 'ally', merc.name, w.type, 140 - (i % 2) * 30, LANES[i], bs.hp, st.power, bs.acc * w.acc * (apt ? APT_BONUS.acc : 1), bs.speed * ar.speed * pk.speed * (at?.speed ?? 1));
+    const fatigue = tierOf(fatigueOf(s, merc, now));
+    const fm = FATIGUE_MUL[fatigue];
+    const f = blank(i + 1, 'ally', merc.name, w.type, 140 - (i % 2) * 30, LANES[i], bs.hp, st.power, bs.acc * w.acc * (apt ? APT_BONUS.acc : 1) * fm.acc, bs.speed * ar.speed * pk.speed * (at?.speed ?? 1) * fm.speed);
     const ammo = Math.min(p.load.ammo, Math.floor(ammoLeft / sp.mag));
     ammoLeft -= ammo * sp.mag;
     const pistol = Math.min(p.load.pistol, Math.floor(ammoLeft / GUNS.hg.mag));
@@ -316,7 +326,8 @@ export function createSortie(s: GameState, m: Mission, picks: SquadChoice[]): So
     kitsLeft -= medkits;
     Object.assign(f, {
       mercId: merc.id, traits: st.traits, trust: merc.trust, weaponId: w.id, weaponName: w.name,
-      dmgMul: w.dmg * (apt ? APT_BONUS.dmg : 1) * (at?.dmg ?? 1), rofMul: w.rof * (at?.rof ?? 1),
+      fatigue,
+      dmgMul: w.dmg * (apt ? APT_BONUS.dmg : 1) * (at?.dmg ?? 1) * fm.dmg, rofMul: w.rof * (at?.rof ?? 1),
       magSize: sp.mag, apt, attAcc: at?.acc ?? [1, 1, 1], stealth: at?.stealth ?? 1, reloadMul: (apt ? APT_BONUS.reload : 1) * (at?.reload ?? 1),
       seeCover: !!at?.seeCover, attachName: at?.name ?? '',
       armorTaken: ar.taken, capacity: pk.capacity, ammo, pistol, medkits, ammoTaken: ammo, pistolTaken: pistol, medkitsTaken: medkits,
@@ -378,11 +389,39 @@ export function createSortie(s: GameState, m: Mission, picks: SquadChoice[]): So
     for (let k = 0; k < elites; k++) addEnemy('elite', a, x0 + r.range(820, 1040), r.pick(LANES));
     if (a === AREAS - 1) addEnemy('boss', a, x0 + 1020, 150);
   }
-  return {
-    missionId: m.id, title: m.title, place: placeOf(m), objective: objectiveOf(m), stars, seed: m.seed, r, t: 0,
+  const so: Sortie = {
+    missionId: m.id, title: m.title, place: placeOf(m), objective: objectiveOf(m), stars, seed: m.seed, r, t: 0, nextReinf: REINF_START, reinfWaves: 0,
     squadX: 140, area: 0, allies, enemies, props, fx: [], fxSeq: 0, pops: [], popSeq: 0, lines: [], lineSeq: 0, events: [],
     emptyWarned: false, kills: 0, streak: { n: 0, at: -9 }, slowUntil: 0, outcome: null, areaAnnounced: -1, fireMode: 'normal',
   };
+  for (const a of allies) {
+    if (a.fatigue === 'exhausted') say(so, a.id, '（体が重い……限界が近い）', true);
+    else if (a.fatigue === 'tired') say(so, a.id, '（疲れが抜けていない）');
+  }
+  return so;
+}
+
+// ───────── 敵の増援（長引くほど増える） ─────────
+
+export const REINF_START = 130;
+export const REINF_EVERY = 30;
+
+function spawnReinforcements(so: Sortie) {
+  const r = so.r;
+  const guns: GunId[] = so.stars >= 3 ? ['ar', 'ar', 'smg', 'sg', 'smg'] : ['ar', 'smg', 'hg', 'sg'];
+  const n = Math.min(7, 2 + Math.floor(so.reinfWaves / 2) + Math.floor(so.stars / 3));
+  const power = 24 + so.stars * 5;
+  let id = Math.max(...so.enemies.map((e) => e.id));
+  const x = Math.min(WORLD_W - 20, so.squadX + 660);
+  for (let k = 0; k < n; k++) {
+    const gun = r.pick(guns);
+    const e = blank(++id, 'enemy', r.pick(GRUNT_NAMES), gun, x + r.range(0, 120), r.pick(LANES) + r.range(-18, 18), 22 + so.stars * 5, power, 0.45 + power / 100, 65);
+    Object.assign(e, { kind: 'grunt', area: so.area, rusher: true, awake: true, reinf: true });
+    so.enemies.push(e);
+  }
+  so.reinfWaves += 1;
+  const lead = so.allies.find(canShoot);
+  if (lead) say(so, lead.id, so.reinfWaves === 1 ? '敵の増援だ！長引くとまずいぞ' : `増援がまた来た（${n}人）`, true);
 }
 
 // ───────── 状態 ─────────
@@ -411,7 +450,7 @@ export function hitChance(so: Sortie, a: Fighter, b: Fighter) {
   if (band === 2 && a.traits.includes('eagle')) p *= 1.25;
   if (b.traits.includes('stealthy')) p *= 0.8;
   p *= b.stealth;
-  if (b.side === 'ally' && b.state === 'hide') p *= 0.5;
+  if (b.side === 'ally' && b.state === 'hide') p *= 0.6;
   if (b.inCover && !ignoresCover(a)) p *= 0.8;
   if (b.moving) p *= ag === 'sr' ? 0.35 : 0.6;
   if (b.side === 'ally' && (b.state === 'rescuing' || b.state === 'carrying')) p *= 1.2;
@@ -765,6 +804,12 @@ export function step(so: Sortie, dt = DT) {
   so.fx = so.fx.filter((f) => so.t - f.t < 0.7);
   so.pops = so.pops.filter((p) => so.t - p.t < 1.2);
 
+  // 長引くと敵の増援が来る（ボスが倒れたら来ない）
+  if (so.t >= so.nextReinf) {
+    so.nextReinf += Math.max(12, REINF_EVERY - so.reinfWaves * 1.5);
+    if (so.enemies.some((e) => e.kind === 'boss' && e.alive)) spawnReinforcements(so);
+  }
+
   // 敵が目を覚ます（部隊が近づいたら）
   for (const e of so.enemies) if (!e.awake && e.x - so.squadX < 700) e.awake = true;
   const engaged = so.enemies.some((e) => e.alive && e.awake && e.x - so.squadX < ALLY_SIGHT - 40);
@@ -952,6 +997,9 @@ export function applySortie(prev: GameState, so: Sortie, m: Mission | undefined,
       s.mercs = s.mercs.filter((x) => x.id !== merc.id);
       continue;
     }
+    // 疲労がたまる（限界のまま出された隊員は不満も持つ）
+    addFatigue(s, merc, now, fatigueGain(so.t, a.dmgTaken / Math.max(1, a.maxHp)));
+    if (a.fatigue === 'exhausted') merc.trust = Math.max(0, merc.trust - 4);
     if (a.state === 'out' || a.state === 'down') {
       merc.injuredUntil = now + 2 * 3_600_000;
       injured.push(merc.name);

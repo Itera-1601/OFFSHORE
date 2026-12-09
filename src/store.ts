@@ -18,6 +18,7 @@ import { TUTORIAL } from './ui/tutorial';
 import type { FacilityId, GameState } from './core/types';
 import { mercCapacity, busyMercs, hqUpgradeTarget, startHqBuild } from './core/game';
 import { soldierOf } from './core/ops/gear';
+import { FATIGUE_MUL, fatigueOf, tierOf } from './core/ops/fatigue';
 import { ITEM, craft, equip, magSpecOf, packOf, weaponOf, type Slot } from './core/ops/equipment';
 
 import {
@@ -557,7 +558,8 @@ class Store {
   opPrepare(missionId: number) {
     const g = this.snap.game;
     const cands = candidates(g, Date.now(), busyMercs(g))
-      .map((m) => ({ m, p: soldierOf(m).power }))
+      // 疲れている隊員は後回しにする
+      .map((m) => ({ m, p: soldierOf(m).power * FATIGUE_MUL[tierOf(fatigueOf(g, m, Date.now()))].acc }))
       .sort((a, b) => b.p - a.p)
       .slice(0, 4);
     const picks: SquadChoice[] = [];

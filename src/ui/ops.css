@@ -224,13 +224,13 @@
 .ops .grouphead { font-size: 14px; color: #8aa0b5; margin-top: 4px; }
 
 .ops .pcols { flex: 1; min-height: 0; display: flex; gap: 8px; }
-.ops .pcol { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; background: #122233; border-top: 6px solid #4fd1c5; }
+.ops .pcol { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; padding: 8px 10px; background: #122233; border-top: 6px solid #4fd1c5; }
 .ops .pcol.role-前衛 { border-top-color: #ff8a5b; }
 .ops .pcol.role-後衛 { border-top-color: #a68cff; }
 .ops .pcol.empty { align-items: center; justify-content: center; text-align: center; border: 2px dashed #2b4560; background: none; color: #5a7590; font-size: 16px; }
 .ops .pcol .stepper { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-rows: auto auto; gap: 2px 4px; }
 .ops .pcol .stepper .sl { grid-column: 1 / -1; flex-direction: row; align-items: baseline; gap: 6px; width: auto; }
-.ops .pcol .stepper .btn.step { min-width: 0; width: 100%; min-height: 52px; }
+.ops .pcol .stepper .btn.step { min-width: 0; width: 100%; min-height: 48px; }
 .ops .pcol .stepper .sv { min-width: 40px; }
 .ops .pcol .wt { margin-top: auto; display: flex; flex-direction: column; align-items: stretch; gap: 2px; font-size: 15px; text-align: right; }
 .ops .stepper { display: flex; align-items: center; gap: 6px; }

@@ -1,8 +1,11 @@
+import type { Merc } from '../core/people';
+import { fmtTime } from './format';
 import './ops.css';
 import { useEffect, useRef, useState } from 'react';
 import { busyMercs, levelOf } from '../core/game';
 import { TRUST_NAME, trustTier } from '../core/people';
 import { GUNS, ROLE_OF, aptOf, soldierOf, type GunId } from '../core/ops/gear';
+import { FATIGUE_COLOR, FATIGUE_NAME, fatigueOf, freshIn, tierOf } from '../core/ops/fatigue';
 import { ITEM, SLOT_NAME, armorOf, attachOf, magSpecOf, packOf, weaponOf } from '../core/ops/equipment';
 import {
   AREAS, AREA_NAME, AREA_W, FIRE_MODE, FIRE_MODES, MEDKIT_WEIGHT, OBJECTIVE_DESC, OBJECTIVE_NAME, STATE_NAME, WORLD_H, WORLD_W,
@@ -69,7 +72,10 @@ function Prep({ snap }: { snap: Snapshot }) {
                       <span><Rank power={st.power} />{c.name}</span>
                       <span className="amber">{st.power}</span>
                     </span>
-                    <span className="sub clip">{weaponOf(c).name}</span>
+                    <span className="sub clip" style={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
+                      <span className="clip">{weaponOf(c).name}</span>
+                      <FatigueTag game={game} m={c} now={now} />
+                    </span>
                   </button>
                 );
               })}
@@ -95,7 +101,10 @@ function Prep({ snap }: { snap: Snapshot }) {
                 <div key={i} className={`pcol role-${ROLE_OF[w.type]}`}>
                   <span className="clip" style={{ fontSize: 18 }}><Rank power={st.power} />{merc.name}<span className="amber" style={{ fontSize: 14 }}> {st.power}</span></span>
                   <span className="good clip" style={{ fontSize: 14 }}>{ROLE_OF[w.type]}・{w.name}{apt && <span className="aptag">得意</span>}</span>
-                  <span className="sub clip">{att ? `＋${att.name}` : 'アタッチメントなし'}</span>
+                  <span className="sub" style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+                    <span className="clip">{att ? `＋${att.name}` : '付属品なし'}</span>
+                    <FatigueBar game={game} m={merc} now={now} />
+                  </span>
                   <Stepper label="弾倉" note={`${gm.mag}発`} value={p.load.ammo} onStep={(d) => store.opLoad(merc.id, 'ammo', d)} />
                   {w.type !== 'hg' && <Stepper label="拳銃" value={p.load.pistol} onStep={(d) => store.opLoad(merc.id, 'pistol', d)} />}
                   <Stepper label="キット" value={p.load.medkits} onStep={(d) => store.opLoad(merc.id, 'medkits', d)} />
@@ -119,6 +128,22 @@ function Prep({ snap }: { snap: Snapshot }) {
         </div>
       </div>
     </>
+  );
+}
+
+function FatigueTag({ game, m, now }: { game: Snapshot['game']; m: Merc; now: number }) {
+  const t = tierOf(fatigueOf(game, m, now));
+  if (t === 'fresh') return null;
+  return <span style={{ color: FATIGUE_COLOR[t], flex: 'none' }}>{FATIGUE_NAME[t]}</span>;
+}
+
+function FatigueBar({ game, m, now }: { game: Snapshot['game']; m: Merc; now: number }) {
+  const t = tierOf(fatigueOf(game, m, now));
+  const left = freshIn(game, m, now);
+  return (
+    <span style={{ color: FATIGUE_COLOR[t], flex: 'none' }}>
+      {FATIGUE_NAME[t]}{left > 0 ? ` ${fmtTime(left)}` : ''}
+    </span>
   );
 }
 
@@ -282,6 +307,11 @@ function Battle({ so, snap }: { so: Sortie; snap: Snapshot }) {
           </div>
         </div>
         <span className="stat">撃破 <b className="amber">{so.kills}</b></span>
+        {so.enemies.some((e) => e.kind === 'boss' && e.alive) && (
+          <span className="stat" style={{ color: so.reinfWaves > 0 || so.nextReinf - so.t < 20 ? '#ff6b5b' : undefined }}>
+            増援 <b>{Math.max(0, Math.ceil(so.nextReinf - so.t))}</b>秒
+          </span>
+        )}
         <div className="gauge" aria-label={`敵の残り体力 ${Math.round(enemyPct * 100)}%（残り${left}人）`}>
           <span className="gl">敵 残り{left}</span>
           <span className="gb"><span style={{ width: `${enemyPct * 100}%`, background: '#ff6b5b' }} /></span>
@@ -363,6 +393,7 @@ function Battle({ so, snap }: { so: Sortie; snap: Snapshot }) {
                       {a.sidearm && <span className="bdg">拳銃</span>}
                       {a.reloadUntil > so.t && <span className="bdg">装填</span>}
                       {a.rescueOf && <span className="bdg">救出</span>}
+                      {a.fatigue !== 'fresh' && <span className="bdg" style={{ background: FATIGUE_COLOR[a.fatigue] }}>{FATIGUE_NAME[a.fatigue]}</span>}
                     </span>
                   </span>
                 </>
