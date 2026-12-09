@@ -1,6 +1,6 @@
 import './ops.css';
 import { useState } from 'react';
-import { busyMercs } from '../core/game';
+import { busyMercs, levelOf } from '../core/game';
 import { TRUST_NAME, trustTier } from '../core/people';
 import { GUNS, ROLE_OF, soldierOf, type GunId } from '../core/ops/gear';
 import { ITEM, armorOf, packOf, weaponOf } from '../core/ops/equipment';
@@ -112,7 +112,7 @@ function Prep({ snap }: { snap: Snapshot }) {
             })}
           </div>
           <span className="sub clip">
-            本部の在庫：弾薬 {Math.floor(game.resources.ammo)}（割り振り {usedAmmo}）・救急キット {Math.floor(game.resources.medkit ?? 0)}（割り振り {usedKits}）　重さ：弾1＝{AMMO_WEIGHT}、拳銃弾1＝{PISTOL_WEIGHT}、キット1＝{MEDKIT_WEIGHT}。装備は「装備」タブで替える
+            本部の在庫：弾薬 {Math.floor(game.resources.ammo)}（割り振り {usedAmmo}・司令部の補給 +{12 * levelOf(game, 'hq')}/時）・救急キット {Math.floor(game.resources.medkit ?? 0)}（割り振り {usedKits}）　重さ：弾1＝{AMMO_WEIGHT}、拳銃弾1＝{PISTOL_WEIGHT}、キット1＝{MEDKIT_WEIGHT}。装備は「装備」タブで替える
           </span>
           <div style={{ display: 'flex', gap: 8, marginTop: 'auto' }}>
             <button type="button" className="btn big" onClick={() => store.opCancel()}>やめる</button>
@@ -399,7 +399,7 @@ function Summary({ snap }: { snap: Snapshot }) {
         <span style={{ fontSize: 22 }} className={s.result === 'success' ? 'good' : s.result === 'fail' ? 'bad' : 'amber'}>{head}　<span style={{ fontSize: 15, color: '#e6edf3' }}>{s.title}</span></span>
         <span>撃破 <b className="amber">{s.kills}</b>・使った弾薬 {s.ammoUsed}・使った救急キット {s.medkitsUsed}　
           <span className="muted">
-            {Object.entries(s.gained).filter(([k]) => k !== 'ammo' && k !== 'medkit').map(([k, v]) => `${resName(k as never)} +${v}`).join('・') || ''}
+            {Object.entries(s.gained).filter(([k]) => k !== 'medkit').map(([k, v]) => `${resName(k as never)} +${v}`).join('・') || ''}
           </span>
         </span>
         <table className="res">

@@ -7,7 +7,7 @@ export function effectText(type: FacilityId, lv: number): string {
   const def = FACILITY[type];
   switch (type) {
     case 'hq':
-      return `施設の上限 Lv${lv}・依頼★${Math.min(5, 1 + lv)}まで・資金 +${fmtNum(def.produces!.funds! * lv)}/時・鋼材 +${fmtNum(def.produces!.steel! * lv)}/時`;
+      return `施設の上限 Lv${lv}・依頼★${Math.min(5, 1 + lv)}まで・資金 +${fmtNum(def.produces!.funds! * lv)}/時・鋼材 +${fmtNum(def.produces!.steel! * lv)}/時・弾薬 +${def.produces!.ammo! * lv}/時`;
     case 'barracks':
       return `傭兵の上限 ${6 + 4 * lv}人`;
     case 'rig':

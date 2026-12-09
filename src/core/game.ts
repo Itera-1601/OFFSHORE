@@ -46,6 +46,7 @@ export function createInitialState(now: number): GameState {
     fragments: {},
     armory: {},
     codex: [],
+    econ: 1,
     ...dispatchDefaults(),
   };
   s.missions = [tutorialMission(now)];

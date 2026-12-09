@@ -110,6 +110,8 @@ export interface GameState {
   armory: Record<string, number>;
   /** 図鑑：一度でも手に入れた装備 */
   codex: string[];
+  /** 経済の見直しの版（古いセーブの補充に使う） */
+  econ?: number;
   // 派遣
   dispatches: Dispatch[];
   dispatchSeq: number;

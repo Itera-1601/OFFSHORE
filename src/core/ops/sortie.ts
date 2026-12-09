@@ -845,6 +845,8 @@ export function applySortie(prev: GameState, so: Sortie, m: Mission | undefined,
   add('funds', so.kills * (4 + so.stars * 2));
   if (result === 'success' && m) {
     for (const [k, v] of Object.entries(m.rewards)) add(k as keyof Resources, v as number);
+    // 依頼主からの補給（弾薬）
+    add('ammo', 15 + so.stars * 10);
     s.missions = s.missions.filter((x) => x.id !== m.id);
   }
   const dead: string[] = [];

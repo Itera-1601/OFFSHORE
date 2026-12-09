@@ -27,6 +27,12 @@ export function loadGame(now: number): GameState {
           if (!s.dispatches) Object.assign(s, dispatchDefaults());
           if (s.resources.medkit === undefined) s.resources.medkit = 6;
           if (!s.armory) equipDefaults(s as GameState);
+          // 持ち物の重さを見直したとき、古いセーブの弾薬が少なすぎないように一度だけ補充
+          if (!s.econ) {
+            s.econ = 1;
+            s.resources.ammo = Math.max(s.resources.ammo, 150);
+            s.resources.medkit = Math.max(s.resources.medkit ?? 0, 6);
+          }
           return s as GameState;
         }
       }
