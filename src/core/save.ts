@@ -1,4 +1,5 @@
 import { equipDefaults } from './ops/equipment';
+import { expansionSlots } from './game';
 import { createInitialState, dispatchDefaults, m2Defaults, m3Defaults, m4Defaults } from './game';
 import type { GameState } from './types';
 
@@ -32,6 +33,18 @@ export function loadGame(now: number): GameState {
             s.econ = 1;
             s.resources.ammo = Math.max(s.resources.ammo, 150);
             s.resources.medkit = Math.max(s.resources.medkit ?? 0, 6);
+          }
+          // 弾薬を作るのは兵器工廠だけにしたので、ない場合は Lv1 を建てておく
+          if (s.econ < 2) {
+            s.econ = 2;
+            if (!s.platforms.some((p: { facility?: { type: string } }) => p.facility?.type === 'arsenal')) {
+              const free = s.platforms.find((p: { facility?: unknown; job?: unknown }) => !p.facility && !p.job);
+              if (free) free.facility = { type: 'arsenal', level: 1 };
+              else {
+                const h = expansionSlots(s as GameState)[0];
+                s.platforms.push({ q: h.q, r: h.r, facility: { type: 'arsenal', level: 1 } });
+              }
+            }
           }
           return s as GameState;
         }

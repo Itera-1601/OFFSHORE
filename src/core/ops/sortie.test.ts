@@ -131,6 +131,11 @@ describe('横スクロールの任務', () => {
 });
 
 describe('個人装備', () => {
+  it('弾薬を作るのは兵器工廠だけで、最初から建っている', () => {
+    const s = createInitialState(Date.now());
+    expect(s.platforms.some((p) => p.facility?.type === 'arsenal')).toBe(true);
+  });
+
   it('最初から全員が装備を付け、図鑑に載る', () => {
     const s = createInitialState(Date.now());
     expect(s.mercs.every((m) => !!m.gear?.weapon)).toBe(true);
@@ -151,9 +156,8 @@ describe('個人装備', () => {
 
   it('製造には兵器工廠と資源が必要で、レア防具は作れない', () => {
     const s = createInitialState(Date.now());
-    expect(craftBlocker(s, 'ak47')).toContain('兵器工廠');
+    expect(craftBlocker(s, 'hk416')).toContain('兵器工廠');
     expect(craftBlocker(s, 'uhmwpe')).toContain('製造できない');
-    s.platforms.push({ q: 5, r: 5, facility: { type: 'arsenal', level: 1 } });
     const res = craft(s, 'ak47');
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.state.armory.ak47).toBe((s.armory.ak47 ?? 0) + 1);

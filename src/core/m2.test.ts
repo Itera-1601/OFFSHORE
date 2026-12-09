@@ -136,6 +136,7 @@ describe('出撃と結果', () => {
 describe('生産', () => {
   it('工廠がないと作れず、あれば時間後に完成する', () => {
     let s = createInitialState(T0);
+    s.platforms = s.platforms.filter((p) => p.facility?.type !== 'arsenal');
     expect(startProduction(s, 'mt55', T0).ok).toBe(false);
     s.platforms.push({ q: 2, r: 0, facility: { type: 'arsenal', level: 1 } });
     const r = startProduction(s, 'mt55', T0);

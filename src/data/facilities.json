@@ -6,7 +6,7 @@
     "color": "#7A4E2D",
     "maxCount": 1,
     "buildable": false,
-    "desc": "ほかの施設のレベル上限と、受けられる依頼の難しさを決める。請負の小口収入で資金と鋼材、補給で弾薬が少しずつ入る。",
+    "desc": "ほかの施設のレベル上限と、受けられる依頼の難しさを決める。請負の小口収入で資金と鋼材が入る。",
     "cost": {
       "funds": 600,
       "steel": 400
@@ -14,8 +14,7 @@
     "timeSec": 40,
     "produces": {
       "funds": 120,
-      "steel": 40,
-      "ammo": 12
+      "steel": 40
     },
     "milestone": "M1"
   },
@@ -92,7 +91,7 @@
     "color": "#5A4A72",
     "maxCount": 1,
     "buildable": true,
-    "desc": "鋼材と電子部品から弾薬を作る。",
+    "desc": "鋼材と電子部品から弾薬を作る。個人装備の製造もここで行う。強化すると作れる量と、作れる装備が増える。",
     "cost": {
       "funds": 400,
       "steel": 300,
@@ -100,10 +99,10 @@
     },
     "timeSec": 30,
     "produces": {
-      "ammo": 6
+      "ammo": 25
     },
     "consumes": {
-      "steel": 12,
+      "steel": 15,
       "electronics": 1
     },
     "milestone": "M1"

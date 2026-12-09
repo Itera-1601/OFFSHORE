@@ -92,6 +92,7 @@ describe('工事', () => {
 
   it('同時工事は2件まで', () => {
     let s = createInitialState(T0);
+    s.platforms = s.platforms.filter((p) => p.facility?.type !== 'arsenal');
     s.resources.funds = 99999;
     s.resources.steel = 99999;
     const slots = expansionSlots(s);

@@ -112,7 +112,7 @@ function Prep({ snap }: { snap: Snapshot }) {
             })}
           </div>
           <span className="sub clip">
-            本部の在庫：弾薬 {Math.floor(game.resources.ammo)}（割り振り {usedAmmo}・司令部の補給 +{12 * levelOf(game, 'hq')}/時）・救急キット {Math.floor(game.resources.medkit ?? 0)}（割り振り {usedKits}）　重さ：弾1＝{AMMO_WEIGHT}、拳銃弾1＝{PISTOL_WEIGHT}、キット1＝{MEDKIT_WEIGHT}。装備は「装備」タブで替える
+            本部の在庫：弾薬 {Math.floor(game.resources.ammo)}（割り振り {usedAmmo}・兵器工廠で +{25 * levelOf(game, 'arsenal')}/時）・救急キット {Math.floor(game.resources.medkit ?? 0)}（割り振り {usedKits}）　重さ：弾1＝{AMMO_WEIGHT}、拳銃弾1＝{PISTOL_WEIGHT}、キット1＝{MEDKIT_WEIGHT}。装備は「装備」タブで替える
           </span>
           <div style={{ display: 'flex', gap: 8, marginTop: 'auto' }}>
             <button type="button" className="btn big" onClick={() => store.opCancel()}>やめる</button>

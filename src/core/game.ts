@@ -35,6 +35,7 @@ export function createInitialState(now: number): GameState {
       { q: 0, r: -1, facility: { type: 'barracks', level: 1 } },
       { q: 1, r: 0, facility: { type: 'rig', level: 1 } },
       { q: -1, r: 1, facility: { type: 'farm', level: 1 } },
+      { q: 1, r: -1, facility: { type: 'arsenal', level: 1 } },
     ],
     lastTick: now,
     notices: [],
@@ -46,7 +47,7 @@ export function createInitialState(now: number): GameState {
     fragments: {},
     armory: {},
     codex: [],
-    econ: 1,
+    econ: 2,
     ...dispatchDefaults(),
   };
   s.missions = [tutorialMission(now)];
