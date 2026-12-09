@@ -1,15 +1,15 @@
 import type { GameState, Resources } from '../types';
 import type { Merc } from '../people';
 import { levelOf } from '../game';
-import type { GunId } from './gear';
+import { GUNS, type GunId } from './gear';
 
 /**
  * 個人装備：武器・防具・バックパック。数に限りがあり、倉庫（armory）に在庫を持つ。
  * 図鑑（codex）には、一度でも手に入れた装備の歴史が載る。
  */
 
-export type Slot = 'weapon' | 'armor' | 'pack';
-export const SLOT_NAME: Record<Slot, string> = { weapon: '武器', armor: '防具', pack: 'バックパック' };
+export type Slot = 'weapon' | 'attach' | 'armor' | 'pack';
+export const SLOT_NAME: Record<Slot, string> = { weapon: '武器', attach: 'アタッチメント', armor: '防具', pack: 'バックパック' };
 
 interface Base {
   id: string;
@@ -44,7 +44,28 @@ export interface PackDef extends Base {
   speed: number;
 }
 
-export type ItemDef = WeaponDef | ArmorDef | PackDef;
+/** 武器に付ける部品。付けられる武器の種類が決まっている */
+export interface AttachDef extends Base {
+  slot: 'attach';
+  fits: GunId[];
+  /** 効果のひとこと */
+  effect: string;
+  /** 距離ごとの命中の倍率 [近, 中, 遠] */
+  acc?: [number, number, number];
+  dmg?: number;
+  rof?: number;
+  reload?: number;
+  /** 弾倉1本の弾数と重さの倍率 */
+  magMul?: number;
+  magWeightMul?: number;
+  /** 敵からの当たりやすさの倍率（小さいほど狙われにくい） */
+  stealth?: number;
+  speed?: number;
+  /** 遮蔽物の陰の敵にも当たりやすい */
+  seeCover?: boolean;
+}
+
+export type ItemDef = WeaponDef | AttachDef | ArmorDef | PackDef;
 
 const TIER: Record<number, { dmg: number; acc: number; rof: number }> = {
   1: { dmg: 1, acc: 1, rof: 1 },
@@ -85,6 +106,18 @@ export const WEAPON_ITEMS: WeaponDef[] = [
     'M16を短くしたカービン銃。狭い場所でも取り回しやすく、レールにスコープやライトを付けられる。アメリカ軍の主力小銃として、イラクやアフガニスタンで広く使われた。'),
   W('hk416', 'ar', 4, 'HK416', '2004年', 'ドイツ',
     'AR系の小銃の作動方式を、汚れに強いガスピストン式に改めたH&K社の小銃。信頼性が高く、各国の特殊部隊が採用している。2011年のウサーマ・ビン・ラーディン殺害作戦でも使われたと報じられた。'),
+  W('m14', 'dmr', 1, 'M14', '1959年', 'アメリカ',
+    'M1ガーランドの後を継いだアメリカ軍の小銃。全自動で撃つと反動が強すぎ、すぐM16に主力の座を譲った。だが一発の威力と精度を買われ、M21狙撃銃やM14 EBRとして選抜射手の銃に生まれ変わった。'),
+  W('svd', 'dmr', 2, 'SVD ドラグノフ', '1963年', 'ソ連',
+    'エフゲニー・ドラグノフが設計した半自動の狙撃銃。遠くの狙撃兵ではなく、分隊の中で一緒に動く「選抜射手」に持たせるために作られた。頑丈で、多くの国で今も使われている。'),
+  W('m110', 'dmr', 3, 'M110', '2008年', 'アメリカ',
+    'ユージン・ストーナーのSR-25を元にした、ナイツアーマメント社の半自動狙撃銃。ボルトアクションのM24より速く次の弾を撃てるため、アフガニスタンで重宝された。'),
+  W('m79', 'gl', 1, 'M79', '1961年', 'アメリカ',
+    '40mmのてき弾を1発ずつ撃つ、中折れ式のグレネードランチャー。撃ったときの音から「サンパー」「ブルーパー」とあだ名され、ベトナム戦争で歩兵の頼れる火力になった。'),
+  W('hk69', 'gl', 2, 'HK69', '1960年代', '西ドイツ',
+    'H&K社のグレネードランチャー。もともとは小銃の下に付けるために開発され、のちに単体で撃てる形になった。伸び縮みする銃床で持ち運びやすい。'),
+  W('m32', 'gl', 3, 'M32 MGL', '1983年', '南アフリカ',
+    'ミルコー社が作った、回転式の弾倉に6発入るグレネードランチャー。数秒で6発を撃ち込める。2005年にアメリカ海兵隊がM32として採用した。'),
   W('m60', 'mg', 1, 'M60', '1957年', 'アメリカ',
     'アメリカ軍の汎用機関銃。ベトナム戦争で歩兵の火力の柱となり、重さから「ピッグ（豚）」とあだ名された。'),
   W('pkm', 'mg', 2, 'PKM', '1969年', 'ソ連',
@@ -97,6 +130,31 @@ export const WEAPON_ITEMS: WeaponDef[] = [
     '民間の狩猟用ライフル「レミントンM700」を元にしたアメリカ陸軍の狙撃銃。精度の高さで長く狙撃兵の標準装備だった。'),
   W('m82', 'sr', 3, 'バレットM82', '1982年', 'アメリカ',
     'ロニー・バレットが開発した.50口径の対物ライフル。もともとは車両や機材を壊すための銃で、1991年の湾岸戦争では遠くから敵の装備を破壊した。2km先にも届く。'),
+];
+
+const ALL_LONG: GunId[] = ['ar', 'dmr', 'sr', 'mg'];
+export const ATTACH_ITEMS: AttachDef[] = [
+  { id: 'reddot', slot: 'attach', tier: 1, name: 'ドットサイト', year: '1975年', origin: 'スウェーデン', fits: ['hg', 'smg', 'sg', 'ar'],
+    effect: '近・中の命中が上がる', acc: [1.15, 1.08, 1],
+    history: 'のぞくと赤い点が見え、点を敵に重ねるだけで狙える照準器。1975年にスウェーデンのエイムポイント社が実用化した。アメリカ軍もM68として採用し、小銃の標準装備になった。' },
+  { id: 'foregrip', slot: 'attach', tier: 1, name: 'フォアグリップ', year: '2000年代', origin: '—', fits: ['smg', 'sg', 'ar', 'mg'],
+    effect: '反動が抑えられ、連射と命中が少し上がる', acc: [1.05, 1.05, 1.05], rof: 1.08,
+    history: '銃の前の方に付ける握り。銃にレールを付けて部品を足す仕組みが広まった2000年代に一般的になった。しっかり押さえられるので、連射しても銃口がぶれにくい。' },
+  { id: 'bipod', slot: 'attach', tier: 1, name: '二脚（バイポッド）', year: '第一次世界大戦ごろ', origin: '—', fits: ['dmr', 'sr', 'mg'],
+    effect: '中・遠の命中が上がる。少し足が遅くなる', acc: [1, 1.1, 1.15], speed: 0.93,
+    history: '銃を地面に立てて支える2本の脚。第一次世界大戦のころから軽機関銃に付けられた。体で支えるより揺れず、遠くの的を狙いやすい。' },
+  { id: 'acog', slot: 'attach', tier: 2, name: 'ACOG', year: '1987年', origin: 'アメリカ', fits: ['ar', 'dmr', 'mg'],
+    effect: '中・遠の命中が大きく上がる。近いと少し狙いにくい', acc: [0.92, 1.15, 1.25],
+    history: 'トリジコン社の4倍の倍率スコープ。照準の光に放射性のトリチウムと光ファイバーを使い、電池がいらない。アメリカ海兵隊がRCOとして採用し、イラクやアフガニスタンで広く使われた。' },
+  { id: 'suppressor', slot: 'attach', tier: 2, name: 'サプレッサー', year: '1909年', origin: 'アメリカ', fits: ['hg', 'smg', 'ar', 'dmr', 'sr'],
+    effect: '敵に位置がばれにくく、狙われにくい。威力が少し下がる', stealth: 0.8, dmg: 0.95,
+    history: 'ハイラム・パーシー・マキシムが1909年に特許を取った「マキシム・サイレンサー」が始まり。銃声を完全には消せないが、音と発射炎を抑えて撃った位置を分かりにくくする。' },
+  { id: 'extmag', slot: 'attach', tier: 2, name: '拡張マガジン', year: '—', origin: '—', fits: ['hg', 'smg', 'ar', 'dmr'],
+    effect: '弾倉1本の弾が1.5倍。重さは1.4倍、リロードが少し遅い', magMul: 1.5, magWeightMul: 1.4, reload: 1.15,
+    history: '標準より多く弾が入る長い弾倉。リロードの回数が減る一方で、重く、長さのぶん交換に手間取る。' },
+  { id: 'thermal', slot: 'attach', tier: 3, name: 'サーマルスコープ', year: '1990年代', origin: '各国', fits: ALL_LONG, rare: true,
+    effect: '熱で敵を見つける。どの距離でも命中が上がり、陰の敵にも当たる', acc: [1.1, 1.2, 1.25], seeCover: true,
+    history: '物が出す熱（赤外線）を映像にする照準器。暗闇や煙の中、草むらに隠れた人も熱で浮かび上がる。高価で、軍でも一部の部隊にしか配られない。' },
 ];
 
 export const ARMOR_ITEMS: ArmorDef[] = [
@@ -125,7 +183,7 @@ export const PACK_ITEMS: PackDef[] = [
     history: 'ALICEの後を継いだアメリカ軍の装備の仕組み「MOLLE」の大型ラック。帯状のテープに袋をいくつも付けられ、長い遠征の荷物を運べる。' },
 ];
 
-export const ITEMS: ItemDef[] = [...WEAPON_ITEMS, ...ARMOR_ITEMS, ...PACK_ITEMS];
+export const ITEMS: ItemDef[] = [...WEAPON_ITEMS, ...ATTACH_ITEMS, ...ARMOR_ITEMS, ...PACK_ITEMS];
 export const ITEM: Record<string, ItemDef> = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
 export const NO_ARMOR: ArmorDef = { id: 'none', slot: 'armor', tier: 0, name: 'なし', year: '', origin: '', taken: 1, speed: 1, history: '' };
 export const NO_PACK: PackDef = { id: 'none', slot: 'pack', tier: 0, name: 'なし', year: '', origin: '', capacity: 30, speed: 1, history: '' };
@@ -134,6 +192,7 @@ export const SIDEARM = 'm1911';
 
 export interface Gear {
   weapon?: string;
+  attach?: string;
   armor?: string;
   pack?: string;
 }
@@ -142,12 +201,28 @@ export const weaponOf = (m: Merc): WeaponDef => (m.gear?.weapon ? (ITEM[m.gear.w
 export const hasWeapon = (m: Merc) => !!m.gear?.weapon;
 export const armorOf = (m: Merc): ArmorDef => (m.gear?.armor ? (ITEM[m.gear.armor] as ArmorDef) : NO_ARMOR);
 export const packOf = (m: Merc): PackDef => (m.gear?.pack ? (ITEM[m.gear.pack] as PackDef) : NO_PACK);
+export const attachOf = (m: Merc): AttachDef | null => (m.gear?.attach ? (ITEM[m.gear.attach] as AttachDef) : null);
+export const fitsWeapon = (a: AttachDef, type: GunId) => a.fits.includes(type);
+
+/** 主武器の弾倉（アタッチメントで弾数・重さが変わる） */
+export interface MagSpec {
+  type: GunId;
+  mag: number;
+  magWeight: number;
+}
+export function magSpecOf(m: Merc): MagSpec {
+  const type = weaponOf(m).type;
+  const a = attachOf(m);
+  const g = GUNS[type];
+  return { type, mag: Math.round(g.mag * (a?.magMul ?? 1)), magWeight: Math.round(g.magWeight * (a?.magWeightMul ?? 1)) };
+}
 
 // ───────── 製造 ─────────
 
 export function craftCost(i: ItemDef): Partial<Resources> {
   const t = i.tier;
   if (i.slot === 'pack') return { funds: 80 * t, steel: 20 * t };
+  if (i.slot === 'attach') return { funds: 100 * t, steel: 20 * t, electronics: t >= 2 ? 15 * t : 0 };
   if (i.slot === 'armor') return { funds: 150 * t, steel: 60 * t, electronics: t >= 3 ? 10 * t : 0 };
   return { funds: [0, 150, 300, 600, 1000][t], steel: [0, 60, 120, 200, 300][t], electronics: [0, 0, 10, 30, 60][t] };
 }
@@ -187,10 +262,17 @@ export function equip(prev: GameState, mercId: number, slot: Slot, id: string | 
   if (!m) return { ok: false, reason: '傭兵がいない' };
   if (id && (s.armory[id] ?? 0) <= 0) return { ok: false, reason: '倉庫に在庫がない' };
   if (id && ITEM[id]?.slot !== slot) return { ok: false, reason: '付けられない' };
+  if (id && slot === 'attach' && !fitsWeapon(ITEM[id] as AttachDef, weaponOf(m).type)) return { ok: false, reason: 'この武器には付けられない' };
   const cur = m.gear?.[slot];
   if (cur) s.armory[cur] = (s.armory[cur] ?? 0) + 1;
   if (id) s.armory[id] -= 1;
   m.gear = { ...(m.gear ?? {}), [slot]: id ?? undefined };
+  // 武器を替えて合わなくなったアタッチメントは倉庫に戻す
+  const att = attachOf(m);
+  if (att && !fitsWeapon(att, weaponOf(m).type)) {
+    s.armory[att.id] = (s.armory[att.id] ?? 0) + 1;
+    m.gear.attach = undefined;
+  }
   return { ok: true, state: s };
 }
 
@@ -214,13 +296,17 @@ export function equipDefaults(s: GameState) {
   });
   addItem(s, 'pack_s', 2);
   addItem(s, 'ak47', 1);
+  addItem(s, 'm14', 1);
+  addItem(s, 'm79', 1);
+  addItem(s, 'reddot', 1);
+  addItem(s, 'bipod', 1);
   if (!s.codex.includes(SIDEARM)) s.codex.push(SIDEARM);
 }
 
 /** 任務の報酬で手に入る装備（★が高いほど良いもの。たまにレア防具） */
 export function rewardItem(stars: number, roll: number, pick: <T>(a: T[]) => T): string | null {
   if (roll > 0.35 + stars * 0.08) return null;
-  if (stars >= 3 && roll < 0.06) return pick(ARMOR_ITEMS.filter((a) => a.rare && a.tier <= stars)).id;
+  if (stars >= 3 && roll < 0.06) return pick(ITEMS.filter((a) => a.rare && a.tier <= stars)).id;
   const maxTier = Math.min(4, 1 + Math.floor(stars / 2));
   return pick(ITEMS.filter((i) => !i.rare && i.tier <= maxTier && i.tier >= Math.max(1, maxTier - 1))).id;
 }

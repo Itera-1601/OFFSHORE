@@ -18,7 +18,7 @@ import { TUTORIAL } from './ui/tutorial';
 import type { FacilityId, GameState } from './core/types';
 import { mercCapacity, busyMercs, hqUpgradeTarget, startHqBuild } from './core/game';
 import { soldierOf } from './core/ops/gear';
-import { ITEM, craft, equip, packOf, weaponOf, type Slot } from './core/ops/equipment';
+import { ITEM, craft, equip, magSpecOf, packOf, weaponOf, type Slot } from './core/ops/equipment';
 
 import {
   DT, applySortie, candidates, createSortie, defaultLoad, loadBlocker, loadRounds, loadWeight, heal, setFireMode, switchWeapon, rescue, retreat as retreatSortie, step, toggleHide,
@@ -534,7 +534,7 @@ class Store {
     const others = picks.filter((p) => p.mercId !== except);
     const rounds = (p: SquadChoice) => {
       const m = g.mercs.find((x) => x.id === p.mercId);
-      return m ? loadRounds(weaponOf(m).type, p.load) : 0;
+      return m ? loadRounds(magSpecOf(m), p.load) : 0;
     };
     return {
       ammo: Math.floor(g.resources.ammo) - others.reduce((a, p) => a + rounds(p), 0),
@@ -547,7 +547,7 @@ class Store {
     const free = this.freeStock(picks, mercId);
     const last = this.lastLoads[mercId];
     const cap = packOf(m).capacity;
-    const gun = weaponOf(m).type;
+    const gun = magSpecOf(m);
     const load = last && loadWeight(gun, last.ammo, last.medkits, last.pistol) <= cap && loadRounds(gun, last) <= free.ammo && last.medkits <= free.kits
       ? last
       : defaultLoad(cap, gun, Math.max(0, free.ammo), Math.max(0, free.kits));
@@ -586,7 +586,7 @@ class Store {
     if (!p || !m) return;
     const free = this.freeStock(prep.picks, mercId);
     const cap = packOf(m).capacity;
-    const gun = weaponOf(m).type;
+    const gun = magSpecOf(m);
     const next = { ...p.load, [kind]: Math.max(0, p.load[kind] + delta) };
     if (loadRounds(gun, next) > free.ammo || next.medkits > free.kits) {
       this.toast('本部の在庫が足りない', true);

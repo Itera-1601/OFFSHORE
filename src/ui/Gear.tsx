@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { levelOf } from '../core/game';
-import { GUNS, ROLE_OF, mark, soldierOf } from '../core/ops/gear';
+import { GUNS, ROLE_OF, aptOf, mark, soldierOf } from '../core/ops/gear';
 import {
-  ARMOR_ITEMS, ITEM, ITEMS, PACK_ITEMS, SLOT_NAME, WEAPON_ITEMS, armorOf, craftBlocker, craftCost, craftLevel, packOf, weaponOf,
+  ARMOR_ITEMS, ATTACH_ITEMS, ITEM, ITEMS, PACK_ITEMS, SLOT_NAME, WEAPON_ITEMS, armorOf, attachOf, craftBlocker, craftCost, craftLevel, fitsWeapon, packOf, weaponOf,
+  type AttachDef,
   type ItemDef, type Slot,
 } from '../core/ops/equipment';
 import type { GameState, Resources } from '../core/types';
@@ -18,8 +19,9 @@ const stars = (n: number) => '★'.repeat(n);
 export function itemStats(i: ItemDef): string {
   if (i.slot === 'weapon') {
     const g = GUNS[i.type];
-    return `${g.name}【${ROLE_OF[i.type]}】 近${mark(g.range[0])}中${mark(g.range[1])}遠${mark(g.range[2])}・威力×${i.dmg.toFixed(2)}・命中×${i.acc.toFixed(2)}・連射×${i.rof.toFixed(2)}`;
+    return `${g.name}【${ROLE_OF[i.type]}】 近${mark(g.range[0])}中${mark(g.range[1])}遠${mark(g.range[2])}・威力×${i.dmg.toFixed(2)}・命中×${i.acc.toFixed(2)}・連射×${i.rof.toFixed(2)}・弾倉${g.mag}発 重${g.magWeight}`;
   }
+  if (i.slot === 'attach') return `${i.effect}（付けられる：${i.fits.map((t) => GUNS[t].short).join('・')}）`;
   if (i.slot === 'armor') return `受けるダメージ ×${i.taken.toFixed(2)}・足の速さ ×${i.speed.toFixed(2)}${i.rare ? '（レア：硬くて軽い）' : ''}`;
   return `持てる量 ${i.capacity}・足の速さ ×${i.speed.toFixed(2)}`;
 }
@@ -74,7 +76,11 @@ export function GearView({ snap }: { snap: Snapshot }) {
                     <b><Rank power={st.power} />{m.name}</b>
                     <span className="stars">{ROLE_OF[weaponOf(m).type]}</span>
                   </div>
-                  <small>武器：{m.gear?.weapon ? weaponOf(m).name : 'なし'}</small>
+                  <small>
+                    武器：{m.gear?.weapon ? weaponOf(m).name : 'なし'}{attachOf(m) ? `＋${attachOf(m)!.name}` : ''}
+                    {aptOf(m) === weaponOf(m).type ? <span className="good">（得意）</span> : null}
+                  </small>
+                  <small>得意：{GUNS[aptOf(m)].name}</small>
                   <small>防具：{armorOf(m).name}・{packOf(m).name}（{packOf(m).capacity}）</small>
                 </button>
               );
@@ -83,7 +89,7 @@ export function GearView({ snap }: { snap: Snapshot }) {
         )}
         {(mode === 'craft' || mode === 'codex') && (
           <div className="gearlist">
-            {([['weapon', WEAPON_ITEMS], ['armor', ARMOR_ITEMS], ['pack', PACK_ITEMS]] as [Slot, ItemDef[]][]).map(([slot, list]) => (
+            {([['weapon', WEAPON_ITEMS], ['attach', ATTACH_ITEMS], ['armor', ARMOR_ITEMS], ['pack', PACK_ITEMS]] as [Slot, ItemDef[]][]).map(([slot, list]) => (
               <div key={slot}>
                 <h3 className="grouphead">{SLOT_NAME[slot]}</h3>
                 <div className="cards">
@@ -113,7 +119,8 @@ export function GearView({ snap }: { snap: Snapshot }) {
           <>
             <h1>装備編成</h1>
             <p className="desc">傭兵ごとに武器・防具・バックパックを付ける。付けた装備はその傭兵が持ち続ける。戦死すると、付けていた装備は失われる。</p>
-            <p className="desc">武器で立ち位置（前衛・中衛・後衛）が決まる。重い防具や大きなバックパックほど足が遅い。</p>
+            <p className="desc">武器で立ち位置（前衛・中衛・後衛）が決まる。傭兵にはそれぞれ得意な武器があり、持たせると命中・威力・リロードが上がる。</p>
+            <p className="desc">アタッチメントは武器に1つ付けられる。武器の種類によって付けられるものが違う。</p>
           </>
         ))}
         {mode !== 'equip' && (item ? <ItemPanel game={game} item={item} mode={mode} /> : (
@@ -134,15 +141,18 @@ export function GearView({ snap }: { snap: Snapshot }) {
 function EquipPanel({ game, mercId }: { game: GameState; mercId: number }) {
   const m = game.mercs.find((x) => x.id === mercId)!;
   const st = soldierOf(m);
+  const wt = weaponOf(m).type;
+  const apt = aptOf(m);
   const slots: { slot: Slot; cur: ItemDef | null; list: ItemDef[] }[] = [
     { slot: 'weapon', cur: m.gear?.weapon ? ITEM[m.gear.weapon] : null, list: WEAPON_ITEMS },
+    { slot: 'attach', cur: m.gear?.attach ? ITEM[m.gear.attach] : null, list: ATTACH_ITEMS.filter((a: AttachDef) => fitsWeapon(a, wt)) },
     { slot: 'armor', cur: m.gear?.armor ? ITEM[m.gear.armor] : null, list: ARMOR_ITEMS },
     { slot: 'pack', cur: m.gear?.pack ? ITEM[m.gear.pack] : null, list: PACK_ITEMS },
   ];
   return (
     <>
       <h1><Rank power={st.power} size={18} />{m.name}</h1>
-      <p className="kv">戦闘力 {st.power}</p>
+      <p className="kv">戦闘力 {st.power}・得意 <span className={apt === wt ? 'good' : 'amber'}>{GUNS[apt].name}</span>{apt === wt ? '（持っている）' : ''}</p>
       {slots.map(({ slot, cur, list }) => {
         const options = list.filter((i) => (game.armory[i.id] ?? 0) > 0 && i.id !== cur?.id);
         return (
@@ -152,13 +162,13 @@ function EquipPanel({ game, mercId }: { game: GameState; mercId: number }) {
             <div className="dev">
               {options.map((i) => (
                 <button key={i.id} type="button" className="small" onClick={() => store.equipItem(m.id, slot, i.id)}>
-                  {i.name}（{game.armory[i.id]}）
+                  {i.name}{i.slot === 'weapon' && i.type === apt ? '★' : ''}（{game.armory[i.id]}）
                 </button>
               ))}
               {cur && slot !== 'weapon' && (
                 <button type="button" className="small" onClick={() => store.equipItem(m.id, slot, null)}>外す</button>
               )}
-              {options.length === 0 && <small className="desc">倉庫に替えられる装備がない</small>}
+              {options.length === 0 && <small className="desc">{slot === 'attach' ? 'この武器に付けられるものが倉庫にない' : '倉庫に替えられる装備がない'}</small>}
             </div>
           </div>
         );

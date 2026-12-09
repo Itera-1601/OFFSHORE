@@ -1,7 +1,7 @@
 import { trustTier, type Merc } from '../people';
 
 /** 歩兵の武器の種類 */
-export type GunId = 'hg' | 'smg' | 'sg' | 'ar' | 'mg' | 'sr';
+export type GunId = 'hg' | 'smg' | 'sg' | 'ar' | 'dmr' | 'mg' | 'gl' | 'sr';
 
 export interface Gun {
   id: GunId;
@@ -36,6 +36,10 @@ export const GUNS: Record<GunId, Gun> = {
     desc: '最前線に出て近くの敵をまとめて撃ち倒す（周りにも当たる）。防弾ベストで被弾が少ない' },
   ar: { id: 'ar', name: 'アサルトライフル', short: '小銃', range: [0.5, 0.7, 0.35], dmg: 10, rof: 2, coverDmg: 1.5, speed: 0.95, ammo: 0.05, mag: 30, magWeight: 10, reload: 2.4, pref: 340,
     desc: '中くらいの距離で戦う。どの距離でもそこそこ使える' },
+  dmr: { id: 'dmr', name: '精密射撃銃', short: '精密', range: [0.25, 0.7, 0.6], dmg: 17, rof: 0.85, coverDmg: 1.5, speed: 0.92, ammo: 0.08, mag: 20, magWeight: 9, reload: 2.8, pref: 430,
+    desc: '中〜遠くの敵を一発ずつ確実に撃つ。ときどき急所に当たり大きなダメージ。小銃と狙撃銃の間' },
+  gl: { id: 'gl', name: 'グレネードランチャー', short: '擲弾', range: [0.15, 0.6, 0.5], dmg: 30, rof: 0.4, coverDmg: 5, speed: 0.9, ammo: 0.3, mag: 6, magWeight: 14, reload: 4.5, pref: 450,
+    desc: '山なりに撃ち、着弾点の周りの敵をまとめて倒す。遮蔽物の陰にも効く。弾が重く数を持てない。近いと使えない' },
   mg: { id: 'mg', name: '機関銃', short: '機関銃', range: [0.45, 0.4, 0.35], dmg: 8, rof: 4.5, coverDmg: 4, speed: 0.7, ammo: 0.11, mag: 80, magWeight: 25, reload: 5.5, pref: 420,
     desc: '後ろから弾をばらまき、撃った敵の連射を下げる（制圧）。命中は低め。弾を大量に使い、足が遅い' },
   sr: { id: 'sr', name: '狙撃銃', short: '狙撃', range: [0.1, 0.45, 0.9], dmg: 50, rof: 0.35, coverDmg: 2, speed: 0.9, ammo: 0.15, mag: 5, magWeight: 6, reload: 3.6, pref: 540,
@@ -43,7 +47,11 @@ export const GUNS: Record<GunId, Gun> = {
 };
 export const GUN_IDS = Object.keys(GUNS) as GunId[];
 /** 武器で決まる立ち位置 */
-export const ROLE_OF: Record<GunId, string> = { sg: '前衛', smg: '前衛', hg: '中衛', ar: '中衛', mg: '後衛', sr: '後衛' };
+export const ROLE_OF: Record<GunId, string> = { sg: '前衛', smg: '前衛', hg: '中衛', ar: '中衛', dmr: '中衛', mg: '後衛', gl: '後衛', sr: '後衛' };
+
+/** 得意な武器を持ったときの伸び */
+export const APT_BONUS = { acc: 1.15, dmg: 1.1, reload: 0.8 };
+const APT_ORDER: GunId[] = ['ar', 'sr', 'smg', 'mg', 'sg', 'dmr', 'gl'];
 
 /** 距離の帯（近・中・遠）の境目 */
 export const BAND_NEAR = 220;
@@ -133,6 +141,11 @@ export function soldierOf(m: Merc): SoldierStats {
     if (t2 !== traits[0]) traits.push(t2);
   }
   return { power, traits };
+}
+
+/** 得意な武器の種類（傭兵ごとにずっと同じ） */
+export function aptOf(m: Merc): GunId {
+  return APT_ORDER[hash(m.id + 11) % APT_ORDER.length];
 }
 
 /** 命令が届いて動き出すまでの秒数 */

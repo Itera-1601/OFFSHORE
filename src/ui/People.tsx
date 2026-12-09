@@ -1,6 +1,6 @@
 import { headcount, mercCapacity } from '../core/game';
 import { TRUST_NAME, isInjured, isRecruited, trustTier } from '../core/people';
-import { TRAIT_DESC, TRAIT_NAME, battleStats, growthOf, soldierOf } from '../core/ops/gear';
+import { GUNS, TRAIT_DESC, TRAIT_NAME, aptOf, battleStats, growthOf, soldierOf } from '../core/ops/gear';
 import type { Snapshot } from '../store';
 import { fmtTime } from './format';
 import { Rank } from './Rank';
@@ -41,6 +41,7 @@ export function PeopleView({ snap }: { snap: Snapshot }) {
                       <span className="hi">戦闘力 {st.power}</span>
                       {growthOf(m) > 0 && <span className="good">（経験で +{growthOf(m)}）</span>}
                       <span>{st.traits.map((t) => TRAIT_NAME[t]).join('・')}</span>
+                      <span>得意 {GUNS[aptOf(m)].name}</span>
                     </small>
                   </span>
                   <span className="uhp">
@@ -73,6 +74,8 @@ export function PeopleView({ snap }: { snap: Snapshot }) {
         </dl>
         <h2>戦闘力とランク</h2>
         <p className="desc">ランクは戦闘力で決まる（D：〜29、C：30〜、B：45〜、A：60〜、S：75〜）。戦闘力が高いほど、HP・命中・一発の威力・足の速さがまとめて上がる。任務で敵を倒すほど経験がたまり、少しずつ伸びる（最大 +30）。数字は小銃を持ったときのもの。</p>
+        <h2>得意な武器</h2>
+        <p className="desc">傭兵ごとに1つ。得意な武器を持たせると、命中 ×1.15・威力 ×1.1・リロードが速くなる。装備のタブで付け替える。</p>
         <h2>特性</h2>
         <p className="desc">1人に1〜2個。俊足・精密・即応・頑丈・隠密上手・目がいい・指揮。それぞれの効果は一覧に書いてある。</p>
         <h2>信頼度</h2>

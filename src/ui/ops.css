@@ -237,3 +237,5 @@
 .ops .stepper .sl small { font-size: 13px; }
 .ops .stepper .sv { min-width: 40px; text-align: center; font-size: 26px; color: #f2b33d; }
 .ops .stepper .btn.step { min-width: 54px; min-height: 64px; font-size: 26px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.ops .boom { position: absolute; width: 90px; height: 90px; border-radius: 50%; background: rgba(255, 140, 58, .35); border: 3px solid #ffb36b; pointer-events: none; }
+.ops .aptag { margin-left: 4px; padding: 0 4px; font-size: 12px; background: #4fd1c5; color: #0b1622; }

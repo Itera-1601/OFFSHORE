@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialState } from '../game';
 import type { Mission } from '../missions';
-import { rankOf, soldierOf } from './gear';
-import { ITEM, craft, craftBlocker, equip, packOf, weaponOf } from './equipment';
+import { aptOf, rankOf, soldierOf } from './gear';
+import { ITEM, addItem, attachOf, craft, craftBlocker, equip, magSpecOf, packOf, weaponOf } from './equipment';
 import {
   DOWN_SEC, applySortie, createSortie, defaultLoad, heal, loadBlocker, loadWeight, rescue, retreat, runSortie, setFireMode, step,
   roundsLeft, switchWeapon, toggleHide, type SquadChoice,
@@ -172,5 +172,54 @@ describe('個人装備', () => {
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.state.armory.ak47).toBe((s.armory.ak47 ?? 0) + 1);
     expect(ITEM.hk416.tier).toBe(4);
+  });
+
+  it('アタッチメントは合う武器にだけ付き、武器を替えて合わなくなると倉庫に戻る', () => {
+    let g = createInitialState(Date.now());
+    const m = g.mercs[0];
+    addItem(g, 'bipod', 1);
+    addItem(g, 'extmag', 1);
+    addItem(g, 'mosin', 1);
+    g = (equip(g, m.id, 'weapon', 'ak47') as { state: typeof g }).state;
+    expect(equip(g, m.id, 'attach', 'bipod').ok).toBe(false);
+    g = (equip(g, m.id, 'attach', 'extmag') as { state: typeof g }).state;
+    const sp = magSpecOf(g.mercs[0]);
+    expect(sp.mag).toBe(45);
+    expect(sp.magWeight).toBe(14);
+    const before = g.armory.extmag ?? 0;
+    g = (equip(g, m.id, 'weapon', 'mosin') as { state: typeof g }).state;
+    expect(attachOf(g.mercs[0])).toBeNull();
+    expect(g.armory.extmag).toBe(before + 1);
+  });
+
+  it('得意な武器を持つと命中と威力が上がる', () => {
+    const base = createInitialState(Date.now());
+    const m = base.mercs[0];
+    const apt = aptOf(m);
+    const other = apt === 'ar' ? 'sg' : 'ar';
+    const ids: Record<string, string> = { ar: 'ak47', sg: 'm870', smg: 'uzi', mg: 'm60', sr: 'mosin', dmr: 'm14', gl: 'm79' };
+    const run = (type: string) => {
+      let g = structuredClone(base);
+      addItem(g, ids[type], 1);
+      g = (equip(g, m.id, 'weapon', ids[type]) as { state: typeof g }).state;
+      const so = createSortie(g, mission(1), [{ mercId: m.id, load: { ammo: 3, pistol: 0, medkits: 0 } }]);
+      return so.allies[0];
+    };
+    const a = run(apt);
+    const b = run(other);
+    expect(a.apt).toBe(true);
+    expect(b.apt).toBe(false);
+    expect(a.dmgMul).toBeGreaterThan(b.dmgMul);
+  });
+
+  it('グレネードランチャーは周りの敵もまとめて傷つける', () => {
+    let g = createInitialState(Date.now());
+    g.resources.ammo = 5000;
+    addItem(g, 'm79', 4);
+    g.mercs.slice(0, 4).forEach((m) => { g = (equip(g, m.id, 'weapon', 'm79') as { state: typeof g }).state; });
+    const picks = g.mercs.slice(0, 4).map((x) => ({ mercId: x.id, load: defaultLoad(packOf(x).capacity, magSpecOf(x), 1000, 0) }));
+    const so = runSortie(createSortie(g, mission(3), picks), 60);
+    const hurt = so.enemies.filter((e) => e.hp < e.maxHp).length;
+    expect(hurt).toBeGreaterThan(so.allies.reduce((a, f) => a + f.hits, 0) / 2);
   });
 });

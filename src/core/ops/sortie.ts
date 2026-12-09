@@ -2,8 +2,8 @@ import { rng, type Rng } from '../rng';
 import { makeMerc, trustTier, type Merc } from '../people';
 import type { Mission } from '../missions';
 import type { GameState, Resources } from '../types';
-import { GUNS, bandOf, battleStats, soldierOf, type GunId, type TraitId } from './gear';
-import { ITEM, SIDEARM, addItem, armorOf, packOf, rewardItem, weaponOf, type WeaponDef } from './equipment';
+import { APT_BONUS, GUNS, aptOf, bandOf, battleStats, soldierOf, type GunId, type TraitId } from './gear';
+import { ITEM, SIDEARM, addItem, armorOf, attachOf, magSpecOf, packOf, rewardItem, weaponOf, type MagSpec, type WeaponDef } from './equipment';
 
 /**
  * 横スクロールの任務。部隊は自動で右へ進み、敵の群れと撃ち合う。
@@ -24,10 +24,11 @@ export const MEDKIT_WEIGHT = 10;
 export const PISTOL_WEIGHT = 1;
 export const carryCap = (members: number) => members * CARRY_PER_MEMBER;
 /** 持ち物の重さ（ammo＝主武器の弾倉の本数、pistol＝拳銃の弾倉の本数） */
-export const loadWeight = (gun: GunId, ammo: number, medkits: number, pistol = 0) =>
-  ammo * GUNS[gun].magWeight + medkits * MEDKIT_WEIGHT + pistol * PISTOL_WEIGHT;
+const specOf = (g: GunId | MagSpec): MagSpec => (typeof g === 'string' ? { type: g, mag: GUNS[g].mag, magWeight: GUNS[g].magWeight } : g);
+export const loadWeight = (gun: GunId | MagSpec, ammo: number, medkits: number, pistol = 0) =>
+  ammo * specOf(gun).magWeight + medkits * MEDKIT_WEIGHT + pistol * PISTOL_WEIGHT;
 /** 持ち物に使う本部の弾薬（発） */
-export const loadRounds = (gun: GunId, l: Load) => l.ammo * GUNS[gun].mag + l.pistol * GUNS.hg.mag;
+export const loadRounds = (gun: GunId | MagSpec, l: Load) => l.ammo * specOf(gun).mag + l.pistol * GUNS.hg.mag;
 /** 遮蔽物の陰にいるときに受けるダメージ */
 const COVER_TAKEN = 0.65;
 export const AREA_NAME = ['上陸地点', '前線', '目標地点'];
@@ -121,6 +122,16 @@ export interface Fighter {
   roundsPistol: number;
   medkitsTaken: number;
   dry: boolean;
+  /** 主武器の弾倉1本の弾数（拡張マガジンで増える） */
+  magSize: number;
+  /** 得意な武器を持っている */
+  apt: boolean;
+  /** アタッチメントの効果 */
+  attAcc: [number, number, number];
+  stealth: number;
+  reloadMul: number;
+  seeCover: boolean;
+  attachName: string;
   outWarned: boolean;
   shots: number;
   hits: number;
@@ -151,6 +162,7 @@ export interface ShotFx {
 
 export type SoundEvent =
   | { kind: 'shot'; gun: GunId; side: 'ally' | 'enemy' }
+  | { kind: 'boom' }
   | { kind: 'reload' }
   | { kind: 'hit' }
   | { kind: 'break' }
@@ -221,7 +233,7 @@ export interface SquadChoice {
 function blank(id: number, side: 'ally' | 'enemy', name: string, gun: GunId, x: number, y: number, hp: number, power: number, acc: number, speed: number): Fighter {
   return {
     id, side, name, gun, x, y, hp, maxHp: hp, power, acc, speed, cool: 0.5 + (id % 5) * 0.2, mag: GUNS[gun].mag, reloadUntil: 0,
-    traits: [], trust: 50, state: 'fight', downUntil: 0, rescueOf: null, inCover: false, suppressedUntil: 0, moving: false, sidearm: false, weaponId: '', weaponName: '', dmgMul: 1, rofMul: 1, armorTaken: 1, capacity: 0, ammo: 0, pistol: 0, medkits: 0, ammoTaken: 0, pistolTaken: 0, roundsMain: 0, roundsPistol: 0, medkitsTaken: 0, dry: false, outWarned: false, shots: 0, hits: 0, dmgDealt: 0, dmgTaken: 0, carriedBy: null, lowWarned: false, kills: 0,
+    traits: [], trust: 50, state: 'fight', downUntil: 0, rescueOf: null, inCover: false, suppressedUntil: 0, moving: false, sidearm: false, weaponId: '', weaponName: '', dmgMul: 1, rofMul: 1, armorTaken: 1, capacity: 0, ammo: 0, pistol: 0, medkits: 0, ammoTaken: 0, pistolTaken: 0, roundsMain: 0, roundsPistol: 0, medkitsTaken: 0, dry: false, outWarned: false, magSize: GUNS[gun].mag, apt: false, attAcc: [1, 1, 1], stealth: 1, reloadMul: 1, seeCover: false, attachName: '', shots: 0, hits: 0, dmgDealt: 0, dmgTaken: 0, carriedBy: null, lowWarned: false, kills: 0,
     kind: 'grunt', area: 0, awake: side === 'ally', rusher: false, alive: true,
   };
 }
@@ -240,39 +252,40 @@ export function loadBlocker(s: GameState, picks: SquadChoice[]): string | null {
   let rounds = 0;
   for (const p of picks) {
     const m = s.mercs.find((x) => x.id === p.mercId);
-    if (m) rounds += loadRounds(weaponOf(m).type, p.load);
+    if (m) rounds += loadRounds(magSpecOf(m), p.load);
   }
   const kits = picks.reduce((a, p) => a + p.load.medkits, 0);
   if (rounds > Math.floor(s.resources.ammo)) return '本部の弾薬が足りない';
   if (kits > Math.floor(s.resources.medkit ?? 0)) return '本部の救急キットが足りない';
   for (const p of picks) {
     const m = s.mercs.find((x) => x.id === p.mercId);
-    if (m && loadWeight(weaponOf(m).type, p.load.ammo, p.load.medkits, p.load.pistol) > packOf(m).capacity) return `${m.name}の荷物が多すぎる`;
+    if (m && loadWeight(magSpecOf(m), p.load.ammo, p.load.medkits, p.load.pistol) > packOf(m).capacity) return `${m.name}の荷物が多すぎる`;
   }
   if (picks.length && rounds <= 0) return '弾倉を持っていこう';
   return null;
 }
 
 /** はじめに入れておく持ち物（キット1・拳銃の弾倉3・残りを主武器の弾倉に） */
-export function defaultLoad(capacity: number, gun: GunId, roundStock: number, kitStock: number): Load {
+export function defaultLoad(capacity: number, g: GunId | MagSpec, roundStock: number, kitStock: number): Load {
+  const sp = specOf(g);
   const medkits = Math.min(1, kitStock);
-  const pistol = gun === 'hg' ? 0 : Math.min(3, Math.floor(Math.max(0, roundStock) / GUNS.hg.mag));
+  const pistol = sp.type === 'hg' ? 0 : Math.min(3, Math.floor(Math.max(0, roundStock) / GUNS.hg.mag));
   const left = roundStock - pistol * GUNS.hg.mag;
-  const ammo = Math.max(0, Math.min(Math.floor(left / GUNS[gun].mag), Math.floor((capacity - medkits * MEDKIT_WEIGHT - pistol * PISTOL_WEIGHT) / GUNS[gun].magWeight)));
+  const ammo = Math.max(0, Math.min(Math.floor(left / sp.mag), Math.floor((capacity - medkits * MEDKIT_WEIGHT - pistol * PISTOL_WEIGHT) / sp.magWeight)));
   return { ammo, pistol, medkits };
 }
 
 /** 部隊全体の持ち物 */
 /** 主武器の残り（発）：予備の弾倉＋差し込んである分 */
-export const roundsLeft = (f: Fighter) => (f.gun === 'hg' ? 0 : f.ammo * GUNS[f.gun].mag + f.roundsMain);
-export const pistolRoundsLeft = (f: Fighter) => f.pistol * GUNS.hg.mag + f.roundsPistol + (f.gun === 'hg' ? f.ammo * GUNS.hg.mag + f.roundsMain : 0);
+export const roundsLeft = (f: Fighter) => (f.gun === 'hg' ? 0 : f.ammo * f.magSize + f.roundsMain);
+export const pistolRoundsLeft = (f: Fighter) => f.pistol * GUNS.hg.mag + f.roundsPistol + (f.gun === 'hg' ? f.ammo * f.magSize + f.roundsMain : 0);
 export const squadAmmo = (so: Sortie) => so.allies.reduce((a, f) => a + (f.state === 'dead' ? 0 : roundsLeft(f)), 0);
 export const squadPistol = (so: Sortie) => so.allies.reduce((a, f) => a + (f.state === 'dead' ? 0 : pistolRoundsLeft(f)), 0);
 export const squadKits = (so: Sortie) => so.allies.reduce((a, f) => a + (f.state === 'dead' ? 0 : f.medkits), 0);
 /** 持ち出した量（発・個） */
 export const squadTaken = (so: Sortie) => so.allies.reduce((a, f) => ({
-  ammo: a.ammo + (f.gun === 'hg' ? 0 : f.ammoTaken * GUNS[f.gun].mag),
-  pistol: a.pistol + f.pistolTaken * GUNS.hg.mag + (f.gun === 'hg' ? f.ammoTaken * GUNS.hg.mag : 0),
+  ammo: a.ammo + (f.gun === 'hg' ? 0 : f.ammoTaken * f.magSize),
+  pistol: a.pistol + f.pistolTaken * GUNS.hg.mag + (f.gun === 'hg' ? f.ammoTaken * f.magSize : 0),
   medkits: a.medkits + f.medkitsTaken,
 }), { ammo: 0, pistol: 0, medkits: 0 });
 
@@ -291,21 +304,27 @@ export function createSortie(s: GameState, m: Mission, picks: SquadChoice[]): So
     const ar = armorOf(merc);
     const pk = packOf(merc);
     const bs = battleStats(st.power, st.traits, w.type);
-    const f = blank(i + 1, 'ally', merc.name, w.type, 140 - (i % 2) * 30, LANES[i], bs.hp, st.power, bs.acc * w.acc, bs.speed * ar.speed * pk.speed);
-    const ammo = Math.min(p.load.ammo, Math.floor(ammoLeft / GUNS[w.type].mag));
-    ammoLeft -= ammo * GUNS[w.type].mag;
+    const at = attachOf(merc);
+    const sp = magSpecOf(merc);
+    const apt = aptOf(merc) === w.type;
+    const f = blank(i + 1, 'ally', merc.name, w.type, 140 - (i % 2) * 30, LANES[i], bs.hp, st.power, bs.acc * w.acc * (apt ? APT_BONUS.acc : 1), bs.speed * ar.speed * pk.speed * (at?.speed ?? 1));
+    const ammo = Math.min(p.load.ammo, Math.floor(ammoLeft / sp.mag));
+    ammoLeft -= ammo * sp.mag;
     const pistol = Math.min(p.load.pistol, Math.floor(ammoLeft / GUNS.hg.mag));
     ammoLeft -= pistol * GUNS.hg.mag;
     const medkits = Math.min(p.load.medkits, kitsLeft);
     kitsLeft -= medkits;
     Object.assign(f, {
-      mercId: merc.id, traits: st.traits, trust: merc.trust, weaponId: w.id, weaponName: w.name, dmgMul: w.dmg, rofMul: w.rof,
+      mercId: merc.id, traits: st.traits, trust: merc.trust, weaponId: w.id, weaponName: w.name,
+      dmgMul: w.dmg * (apt ? APT_BONUS.dmg : 1) * (at?.dmg ?? 1), rofMul: w.rof * (at?.rof ?? 1),
+      magSize: sp.mag, apt, attAcc: at?.acc ?? [1, 1, 1], stealth: at?.stealth ?? 1, reloadMul: (apt ? APT_BONUS.reload : 1) * (at?.reload ?? 1),
+      seeCover: !!at?.seeCover, attachName: at?.name ?? '',
       armorTaken: ar.taken, capacity: pk.capacity, ammo, pistol, medkits, ammoTaken: ammo, pistolTaken: pistol, medkitsTaken: medkits,
     });
     // 1本ずつ差し込んでおく
     if (f.ammo > 0) {
       f.ammo -= 1;
-      f.roundsMain = GUNS[w.type].mag;
+      f.roundsMain = sp.mag;
     }
     if (f.pistol > 0 && w.type !== 'hg') {
       f.pistol -= 1;
@@ -386,11 +405,14 @@ function pop(so: Sortie, x: number, y: number, text: string) {
 export function hitChance(so: Sortie, a: Fighter, b: Fighter) {
   const band = bandOf(dist(a, b));
   const ag = gunOf(a);
-  let p = GUNS[ag].range[band] * a.acc * (a.side === 'ally' ? FIRE_MODE[so.fireMode].acc : 1);
+  const main = a.side === 'ally' && !a.sidearm;
+  let p = GUNS[ag].range[band] * a.acc * (a.side === 'ally' ? FIRE_MODE[so.fireMode].acc : 1) * (main ? a.attAcc[band] : 1);
+  if (a.sidearm && a.apt) p /= APT_BONUS.acc;
   if (band === 2 && a.traits.includes('eagle')) p *= 1.25;
   if (b.traits.includes('stealthy')) p *= 0.8;
+  p *= b.stealth;
   if (b.side === 'ally' && b.state === 'hide') p *= 0.5;
-  if (b.inCover && ag !== 'sr') p *= 0.8;
+  if (b.inCover && !ignoresCover(a)) p *= 0.8;
   if (b.moving) p *= ag === 'sr' ? 0.35 : 0.6;
   if (b.side === 'ally' && (b.state === 'rescuing' || b.state === 'carrying')) p *= 1.2;
   if (b.state === 'down') p *= 0.8;
@@ -492,10 +514,16 @@ export function retreat(so: Sortie) {
 
 // ───────── 1コマ進める ─────────
 
+/** 遮蔽物の陰の敵にも効く（狙撃銃・擲弾・サーマルスコープ） */
+const ignoresCover = (u: Fighter) => {
+  const g = gunOf(u);
+  return g === 'sr' || g === 'gl' || (u.seeCover && !u.sidearm);
+};
+
 function hurtEnemy(so: Sortie, u: Fighter, target: Fighter, dmg: number) {
   const r = so.r;
   so.events.push({ kind: 'hit' });
-  const d = Math.min(target.hp, dmg * r.range(0.85, 1.15) * (target.inCover && gunOf(u) !== 'sr' ? COVER_TAKEN : 1));
+  const d = Math.min(target.hp, dmg * r.range(0.85, 1.15) * (target.inCover && !ignoresCover(u) ? COVER_TAKEN : 1));
   target.hp -= d;
   u.hits += 1;
   u.dmgDealt += d;
@@ -522,7 +550,7 @@ function useSpare(u: Fighter) {
     u.roundsPistol = GUNS.hg.mag;
   } else {
     u.ammo -= 1;
-    u.roundsMain = GUNS[u.gun].mag;
+    u.roundsMain = u.magSize;
   }
 }
 
@@ -540,7 +568,7 @@ function fire(so: Sortie, u: Fighter) {
   if (u.side === 'ally' && !loaded(u)) {
     if (spareMags(u) > 0) {
       useSpare(u);
-      u.reloadUntil = so.t + gun.reload * (u.traits.includes('quick') ? 0.6 : 1);
+      u.reloadUntil = so.t + gun.reload * (u.traits.includes('quick') ? 0.6 : 1) * (u.sidearm ? 1 : u.reloadMul);
       so.events.push({ kind: 'reload' });
       return;
     }
@@ -613,7 +641,21 @@ function fire(so: Sortie, u: Fighter) {
   });
   so.events.push({ kind: 'shot', gun: gid, side: u.side });
   if (target.side === 'enemy') {
+    // 精密射撃銃はときどき急所に当たる
+    if (hit && gid === 'dmr' && r.next() < 0.2) {
+      dmg *= 2;
+      pop(so, target.x, target.y - 30, '急所！');
+    }
     if (hit) hurtEnemy(so, u, target, dmg);
+    // 擲弾は着弾点の周りをまとめて吹き飛ばす（外れても近くに落ちる）
+    if (gid === 'gl') {
+      so.events.push({ kind: 'boom' });
+      for (const e of so.enemies) {
+        if (e === target || !e.alive || dist(e, target) > 85) continue;
+        if (r.next() < 0.7) hurtEnemy(so, u, e, dmg * 0.6);
+      }
+      if (!hit && target.alive && r.next() < 0.5) hurtEnemy(so, u, target, dmg * 0.5);
+    }
     // 散弾は周りの敵にも当たる
     if (gid === 'sg') {
       for (const e of so.enemies) {

@@ -2,8 +2,8 @@ import './ops.css';
 import { useEffect, useRef, useState } from 'react';
 import { busyMercs, levelOf } from '../core/game';
 import { TRUST_NAME, trustTier } from '../core/people';
-import { GUNS, ROLE_OF, soldierOf, type GunId } from '../core/ops/gear';
-import { ITEM, armorOf, packOf, weaponOf } from '../core/ops/equipment';
+import { GUNS, ROLE_OF, aptOf, soldierOf, type GunId } from '../core/ops/gear';
+import { ITEM, armorOf, attachOf, magSpecOf, packOf, weaponOf } from '../core/ops/equipment';
 import {
   AREAS, AREA_NAME, AREA_W, FIRE_MODE, FIRE_MODES, MEDKIT_WEIGHT, OBJECTIVE_DESC, OBJECTIVE_NAME, STATE_NAME, WORLD_H, WORLD_W,
   PISTOL_WEIGHT, candidates, gunOf, loadBlocker, loadRounds, loadWeight, squadAmmo, squadPistol, squadTaken, switchBlocker, healBlocker, hideBlocker, objectiveOf, rescueBlocker, type Fighter, type Sortie,
@@ -28,7 +28,7 @@ const hpColor = (hp: number, max: number) => (hp <= max * 0.35 ? '#ff6b5b' : '#4
 
 // ───────── 出撃準備 ─────────
 
-const TYPE_ORDER: GunId[] = ['sr', 'mg', 'ar', 'smg', 'sg', 'hg'];
+const TYPE_ORDER: GunId[] = ['sr', 'gl', 'mg', 'dmr', 'ar', 'smg', 'sg', 'hg'];
 
 function Prep({ snap }: { snap: Snapshot }) {
   const { game, ui, now } = snap;
@@ -40,7 +40,7 @@ function Prep({ snap }: { snap: Snapshot }) {
   const why = prep.picks.length === 0 ? '隊員を選ぶ' : loadBlocker(game, prep.picks);
   const usedAmmo = prep.picks.reduce((a, p) => {
     const mm = game.mercs.find((x) => x.id === p.mercId);
-    return a + (mm ? loadRounds(weaponOf(mm).type, p.load) : 0);
+    return a + (mm ? loadRounds(magSpecOf(mm), p.load) : 0);
   }, 0);
   const usedKits = prep.picks.reduce((a, p) => a + p.load.medkits, 0);
   // 武器の種類ごとにまとめる
@@ -87,12 +87,15 @@ function Prep({ snap }: { snap: Snapshot }) {
               const st = soldierOf(merc);
               const w = weaponOf(merc);
               const cap = packOf(merc).capacity;
-              const wt = loadWeight(w.type, p.load.ammo, p.load.medkits, p.load.pistol);
-              const gm = GUNS[w.type];
+              const gm = magSpecOf(merc);
+              const wt = loadWeight(gm, p.load.ammo, p.load.medkits, p.load.pistol);
+              const att = attachOf(merc);
+              const apt = aptOf(merc) === w.type;
               return (
                 <div key={i} className={`pcol role-${ROLE_OF[w.type]}`}>
                   <span className="clip" style={{ fontSize: 18 }}><Rank power={st.power} />{merc.name}<span className="amber" style={{ fontSize: 14 }}> {st.power}</span></span>
-                  <span className="good clip" style={{ fontSize: 14 }}>{ROLE_OF[w.type]}・{w.name}</span>
+                  <span className="good clip" style={{ fontSize: 14 }}>{ROLE_OF[w.type]}・{w.name}{apt && <span className="aptag">得意</span>}</span>
+                  <span className="sub clip">{att ? `＋${att.name}` : 'アタッチメントなし'}</span>
                   <Stepper label="弾倉" note={`${gm.mag}発`} value={p.load.ammo} onStep={(d) => store.opLoad(merc.id, 'ammo', d)} />
                   {w.type !== 'hg' && <Stepper label="拳銃" value={p.load.pistol} onStep={(d) => store.opLoad(merc.id, 'pistol', d)} />}
                   <Stepper label="キット" value={p.load.medkits} onStep={(d) => store.opLoad(merc.id, 'medkits', d)} />
@@ -163,7 +166,9 @@ function HoldButton({ label, onStep, children }: { label: string; onStep: () => 
 // ───────── 戦闘（横スクロール） ─────────
 
 /** 武器ごとの弾の見た目 */
-const FX: Record<GunId, { color: string; width: number; life: number; dash?: boolean; pellets?: number }> = {
+const FX: Record<GunId, { color: string; width: number; life: number; dash?: boolean; pellets?: number; boom?: boolean }> = {
+  dmr: { color: '#fff6c0', width: 2, life: 0.45 },
+  gl: { color: '#ff8c3a', width: 2, life: 0.6, dash: true, boom: true },
   hg: { color: '#ffe9a8', width: 1.5, life: 0.3 },
   smg: { color: '#ffd84a', width: 1.5, life: 0.25, dash: true },
   sg: { color: '#ffb36b', width: 2, life: 0.35, pellets: 4 },
@@ -216,7 +221,8 @@ function Shots({ so }: { so: Sortie }) {
                 style={{ borderTop: `${st.width}px ${st.dash ? 'dashed' : 'solid'} ${color}`, opacity: op }} />;
             })}
             <div className="flash" style={{ left: f.x1 - 5, top: f.y1 - 5, background: st.color, opacity: op }} />
-            {f.hit && <div className="spark" style={{ left: f.x2 - 7, top: f.y2 - 7, opacity: op }} />}
+            {f.hit && !st.boom && <div className="spark" style={{ left: f.x2 - 7, top: f.y2 - 7, opacity: op }} />}
+            {st.boom && <div className="boom" style={{ left: f.x2 - 45, top: f.y2 - 45, opacity: op }} />}
           </div>
         );
       })}
@@ -362,8 +368,8 @@ function Battle({ so, snap }: { so: Sortie; snap: Snapshot }) {
               ) : (
                 <>
                   <span className="hpbig"><span style={{ width: `${(a.hp / a.maxHp) * 100}%`, background: hpColor(a.hp, a.maxHp) }} /></span>
-                  <span className="magbar" aria-label={`弾倉 ${a.sidearm ? a.roundsPistol : a.roundsMain}/${GUNS[gunOf(a)].mag}`}>
-                    <span style={{ width: `${a.reloadUntil > so.t ? 0 : ((a.sidearm ? a.roundsPistol : a.roundsMain) / GUNS[gunOf(a)].mag) * 100}%` }} />
+                  <span className="magbar" aria-label={`弾倉 ${a.sidearm ? a.roundsPistol : a.roundsMain}/${a.sidearm ? GUNS.hg.mag : a.magSize}`}>
+                    <span style={{ width: `${a.reloadUntil > so.t ? 0 : ((a.sidearm ? a.roundsPistol : a.roundsMain) / (a.sidearm ? GUNS.hg.mag : a.magSize)) * 100}%` }} />
                   </span>
                   <span className="row">
                     <span className={a.ammo < 1 && a.gun !== 'hg' ? 'bad' : ''}>

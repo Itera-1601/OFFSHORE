@@ -104,6 +104,14 @@ const SHOT: Record<GunId, (k: number) => void> = {
     burst({ dur: 0.09, freq: 850, gain: 0.5 * k });
     burst({ dur: 0.15, freq: 220, filter: 'lowpass', gain: 0.35 * k });
   },
+  dmr: (k) => {
+    burst({ dur: 0.07, freq: 2600, q: 1.3, gain: 0.5 * k });
+    burst({ dur: 0.3, freq: 450, filter: 'lowpass', gain: 0.45 * k });
+  },
+  gl: (k) => {
+    tone(140, 0.12, 0.4 * k, 'sine', 60);
+    burst({ dur: 0.08, freq: 600, filter: 'lowpass', gain: 0.3 * k });
+  },
   sr: (k) => {
     burst({ dur: 0.08, freq: 3000, q: 1.5, gain: 0.6 * k });
     burst({ dur: 0.6, freq: 380, filter: 'lowpass', gain: 0.6 * k });
@@ -149,6 +157,10 @@ export function playEvents(evs: SoundEvent[]) {
         burst({ dur: 0.12, freq: 3200, q: 2, gain: 0.08 });
         tone(e.danger ? 880 : 1000, 0.09, 0.1, 'triangle', undefined, 0.05);
         if (e.danger) tone(660, 0.12, 0.1, 'triangle', undefined, 0.17);
+        break;
+      case 'boom':
+        burst({ dur: 0.7, freq: 160, filter: 'lowpass', gain: 0.9 });
+        burst({ dur: 0.3, freq: 900, gain: 0.25, delay: 0.02 });
         break;
       case 'down':
         tone(170, 0.35, 0.18, 'sawtooth', 70);
