@@ -47,6 +47,9 @@ function Prep({ snap }: { snap: Snapshot }) {
   }, 0);
   const usedKits = prep.picks.reduce((a, p) => a + p.load.medkits, 0);
   // 武器の種類ごとにまとめる
+  // 出せない傭兵も、理由と一緒に下に並べる
+  const busy = busyMercs(game);
+  const unavailable = game.mercs.filter((x) => !cands.includes(x)).map((x) => ({ m: x, why: unavailableReason(x, now, busy) }));
   const groups = TYPE_ORDER.map((t) => ({ t, list: cands.filter((c) => weaponOf(c).type === t) })).filter((g) => g.list.length > 0);
   return (
     <>
@@ -60,6 +63,7 @@ function Prep({ snap }: { snap: Snapshot }) {
       <div style={{ flex: 1, display: 'flex', gap: 10, minHeight: 0 }}>
         <div className="box" style={{ width: 230, display: 'flex', flexDirection: 'column', gap: 4, overflowY: 'auto' }}>
           {cands.length === 0 && <span className="muted">けがや勧誘中で、出せる傭兵がいない。</span>}
+          <span className="sub">出せる {cands.length}人／全員 {game.mercs.length}人</span>
           {groups.map((g) => (
             <div key={g.t} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               <span className="grouphead">{GUNS[g.t].name}（{ROLE_OF[g.t]}）</span>
@@ -81,6 +85,20 @@ function Prep({ snap }: { snap: Snapshot }) {
               })}
             </div>
           ))}
+          {unavailable.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span className="grouphead">出せない</span>
+              {unavailable.map(({ m: x, why: w }) => (
+                <div key={x.id} className="card" style={{ opacity: 0.55 }}>
+                  <span style={{ display: 'flex', justifyContent: 'space-between', width: '100%', fontSize: 15 }}>
+                    <span><Rank power={soldierOf(x).power} />{x.name}</span>
+                    <span className="amber">{soldierOf(x).power}</span>
+                  </span>
+                  <span className="sub clip bad">{w}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
         <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
           <div className="pcols">
@@ -129,6 +147,14 @@ function Prep({ snap }: { snap: Snapshot }) {
       </div>
     </>
   );
+}
+
+function unavailableReason(m: Merc, now: number, busy: Set<number>): string {
+  if (m.recruitUntil > now) return `勧誘中 あと${fmtTime(m.recruitUntil - now)}`;
+  if (m.injuredUntil > now) return `けが あと${fmtTime(m.injuredUntil - now)}`;
+  if (busy.has(m.id)) return '派遣中';
+  if (trustTier(m.trust) === 'distrust') return '信頼が低く出撃を拒む';
+  return '出せない';
 }
 
 function FatigueTag({ game, m, now }: { game: Snapshot['game']; m: Merc; now: number }) {

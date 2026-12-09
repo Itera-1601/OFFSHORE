@@ -1006,8 +1006,8 @@ export function applySortie(prev: GameState, so: Sortie, m: Mission | undefined,
       merc.injuredUntil = now + 2 * 3_600_000;
       injured.push(merc.name);
     } else if (a.hp < a.maxHp * 0.5) {
-      merc.injuredUntil = now + 30 * 60_000;
-      injured.push(merc.name);
+      // 軽い傷は休めば出られる（けがにはせず、疲労を多めにためる）
+      addFatigue(s, merc, now, 15);
     }
     if (result === 'success') merc.trust = Math.min(100, merc.trust + 3);
     merc.exp = (merc.exp ?? 0) + a.kills + (result === 'success' ? 6 : 2);
