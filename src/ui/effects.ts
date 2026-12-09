@@ -11,7 +11,7 @@ export function effectText(type: FacilityId, lv: number): string {
     case 'barracks':
       return `傭兵の上限 ${6 + 4 * lv}人`;
     case 'rig':
-      return `燃料 +${fmtNum(def.produces!.fuel! * lv)}/時`;
+      return `鋼材 +${fmtNum(def.produces!.steel! * lv)}/時`;
     case 'farm':
       return `食料 +${fmtNum(def.produces!.food! * lv)}/時（傭兵1人につき -${FOOD_PER_MERC_PER_HOUR}/時）`;
     case 'warehouse': {
@@ -27,7 +27,7 @@ export function effectText(type: FacilityId, lv: number): string {
     case 'intel':
       return `作戦マップの地点が ${2 + lv}か所 前もって分かる・偵察 +${12 * lv}%`;
     case 'medbay':
-      return `救急キット +${lv}/時・負傷の回復 ×${(1 + 0.5 * lv).toFixed(1)}`;
+      return `救急キット +${def.produces!.medkit! * lv}/時・負傷の回復 ×${(1 + 0.5 * lv).toFixed(1)}`;
     default:
       return def.desc;
   }

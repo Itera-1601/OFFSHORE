@@ -19,7 +19,7 @@ import type { FacilityId, GameState } from './core/types';
 import { mercCapacity, busyMercs, hqUpgradeTarget, startHqBuild } from './core/game';
 import { soldierOf } from './core/ops/gear';
 import { FATIGUE_MUL, fatigueOf, tierOf } from './core/ops/fatigue';
-import { ITEM, craft, equip, magSpecOf, packOf, weaponOf, type Slot } from './core/ops/equipment';
+import { ITEM, craft, equip, scrap, magSpecOf, packOf, weaponOf, type Slot } from './core/ops/equipment';
 
 import {
   DT, applySortie, candidates, createSortie, defaultLoad, loadBlocker, loadRounds, loadWeight, heal, setFireMode, switchWeapon, rescue, retreat as retreatSortie, step, toggleHide,
@@ -620,6 +620,16 @@ class Store {
       this.setGame(r.state);
       this.save();
       this.toast(`${ITEM[id].name}を作った`);
+    }
+  }
+
+  scrapItem(id: string) {
+    const r = scrap(this.fresh(), id);
+    if (!r.ok) this.toast(r.reason, true);
+    else {
+      this.setGame(r.state);
+      this.save();
+      this.toast(`${ITEM[id].name}を解体した`);
     }
   }
 

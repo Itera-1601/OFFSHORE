@@ -17,10 +17,9 @@ describe('hex', () => {
 });
 
 describe('生産', () => {
-  it('1時間で採掘リグLv1が燃料90を生む', () => {
+  it('採掘リグLv1は鋼材を1時間60作る（司令部40、工廠が15使う）', () => {
     const s = createInitialState(T0);
-    const after = tick(s, T0 + HOUR);
-    expect(after.resources.fuel).toBeCloseTo(300 + 90, 5);
+    expect(rates(s).perHour.steel).toBe(40 + 60 - 15);
   });
 
   it('食料は傭兵の人数ぶん減り、0未満にならない', () => {

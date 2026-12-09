@@ -59,6 +59,11 @@ export function loadGame(now: number): GameState {
             s.econ = 4;
             for (const id of ['m14', 'm79', 'reddot', 'bipod']) if (!s.codex.includes(id)) addItem(s as GameState, id, 1);
           }
+          // 救急キットを増やし、弾薬の補給をやめたので、手元のキットを最低10個にする
+          if (s.econ < 5) {
+            s.econ = 5;
+            s.resources.medkit = Math.max(s.resources.medkit ?? 0, 10);
+          }
           return s as GameState;
         }
       }

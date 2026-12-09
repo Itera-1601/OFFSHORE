@@ -40,14 +40,14 @@
     "color": "#8A3B2E",
     "maxCount": 3,
     "buildable": true,
-    "desc": "海底から燃料を汲み上げる。",
+    "desc": "海底の鉱床を掘り、鋼材を作る。強化すると掘れる量が増える。",
     "cost": {
       "funds": 200,
       "steel": 120
     },
     "timeSec": 15,
     "produces": {
-      "fuel": 90
+      "steel": 60
     },
     "milestone": "M1"
   },
@@ -99,7 +99,7 @@
     },
     "timeSec": 30,
     "produces": {
-      "ammo": 500
+      "ammo": 400
     },
     "consumes": {
       "steel": 15,
@@ -167,7 +167,7 @@
       "steel": 120
     },
     "produces": {
-      "medkit": 1
+      "medkit": 4
     },
     "timeSec": 20,
     "milestone": "M1"

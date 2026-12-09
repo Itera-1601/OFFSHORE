@@ -976,10 +976,12 @@ export function applySortie(prev: GameState, so: Sortie, m: Mission | undefined,
   s.resources.ammo = Math.max(0, s.resources.ammo - tk.ammo - tk.pistol) + back.reduce((x, a) => x + roundsLeft(a) + pistolRoundsLeft(a), 0);
   s.resources.medkit = Math.max(0, (s.resources.medkit ?? 0) - tk.medkits) + back.reduce((x, a) => x + a.medkits, 0);
   add('funds', so.kills * (4 + so.stars * 2));
+  // 倒した敵の装備から鋼材を回収（失敗・撤退でも）
+  add('steel', so.kills * 2);
   if (result === 'success' && m) {
     for (const [k, v] of Object.entries(m.rewards)) add(k as keyof Resources, v as number);
-    // 依頼主からの補給（弾薬）
-    add('ammo', 300 + so.stars * 200);
+    // 依頼主からの差し入れ（救急キット）
+    if (r.next() < 0.5) add('medkit', 1 + (r.next() < 0.3 + so.stars * 0.1 ? 1 : 0));
     s.missions = s.missions.filter((x) => x.id !== m.id);
   }
   const dead: string[] = [];

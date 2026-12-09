@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { levelOf } from '../core/game';
 import { GUNS, ROLE_OF, aptOf, mark, soldierOf } from '../core/ops/gear';
 import {
-  ARMOR_ITEMS, ATTACH_ITEMS, ITEM, ITEMS, PACK_ITEMS, SLOT_NAME, WEAPON_ITEMS, armorOf, attachOf, craftBlocker, craftCost, craftLevel, fitsWeapon, packOf, weaponOf,
+  ARMOR_ITEMS, ATTACH_ITEMS, ITEM, ITEMS, PACK_ITEMS, SLOT_NAME, WEAPON_ITEMS, armorOf, attachOf, craftBlocker, craftCost, craftLevel, scrapValue, fitsWeapon, packOf, weaponOf,
   type AttachDef,
   type ItemDef, type Slot,
 } from '../core/ops/equipment';
@@ -26,13 +26,13 @@ export function itemStats(i: ItemDef): string {
   return `持てる量 ${i.capacity}・足の速さ ×${i.speed.toFixed(2)}`;
 }
 
-function Cost({ game, cost }: { game: GameState; cost: Partial<Resources> }) {
+function Cost({ game, cost, gain = false }: { game: GameState; cost: Partial<Resources>; gain?: boolean }) {
   return (
     <div className="cost">
       {Object.entries(cost).filter(([, v]) => (v as number) > 0).map(([k, v]) => {
         const id = k as keyof Resources;
         return (
-          <span key={k} className={game.resources[id] < (v as number) ? 'lack' : ''}>
+          <span key={k} className={!gain && game.resources[id] < (v as number) ? 'lack' : ''}>
             <i style={{ background: resColor(id) }} aria-hidden="true" />
             {resName(id)} {fmtNum(v as number)}
           </span>
@@ -200,6 +200,12 @@ function ItemPanel({ game, item, mode }: { game: GameState; item: ItemDef; mode:
           <Cost game={game} cost={craftCost(item)} />
           <button type="button" className="primary" disabled={!!why} onClick={() => store.craftItem(item.id)}>作る</button>
           {why && <p className="reason">{why}</p>}
+          <h2>解体</h2>
+          <p className="desc">倉庫の1つを解体して、材料の半分を取り戻す（資金は戻らない）。</p>
+          <Cost game={game} cost={scrapValue(item)} gain />
+          <button type="button" disabled={(game.armory[item.id] ?? 0) <= 0} onClick={() => store.scrapItem(item.id)}>
+            解体する（倉庫 {game.armory[item.id] ?? 0}）
+          </button>
         </>
       )}
       {known && (
