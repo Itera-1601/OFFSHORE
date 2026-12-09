@@ -115,20 +115,20 @@ export const ARMOR_ITEMS: ArmorDef[] = [
 ];
 
 export const PACK_ITEMS: PackDef[] = [
-  { id: 'pack_s', slot: 'pack', tier: 1, name: '小型パック', year: '—', origin: '—', capacity: 15, speed: 1,
+  { id: 'pack_s', slot: 'pack', tier: 1, name: '小型パック', year: '—', origin: '—', capacity: 60, speed: 1,
     history: '日帰りの行動向けの小さなかばん。最低限の弾と水しか入らないが、体の動きを邪魔しない。' },
-  { id: 'pack_m', slot: 'pack', tier: 1, name: 'アサルトパック', year: '—', origin: '—', capacity: 25, speed: 0.97,
+  { id: 'pack_m', slot: 'pack', tier: 1, name: 'アサルトパック', year: '—', origin: '—', capacity: 100, speed: 0.97,
     history: '1〜2日の作戦に使う中くらいのかばん。多くの兵士がふだん背負っている大きさ。' },
-  { id: 'alice', slot: 'pack', tier: 2, name: 'ALICEパック', year: '1973年', origin: 'アメリカ', capacity: 35, speed: 0.92,
+  { id: 'alice', slot: 'pack', tier: 2, name: 'ALICEパック', year: '1973年', origin: 'アメリカ', capacity: 140, speed: 0.92,
     history: 'アメリカ軍が1973年に採用した、金属の枠に布の袋を付けた大型かばん。部品を付け替えられる仕組みで、約30年使われた。' },
-  { id: 'molle_ruck', slot: 'pack', tier: 3, name: 'MOLLE大型ラック', year: '1997年', origin: 'アメリカ', capacity: 45, speed: 0.86,
+  { id: 'molle_ruck', slot: 'pack', tier: 3, name: 'MOLLE大型ラック', year: '1997年', origin: 'アメリカ', capacity: 180, speed: 0.86,
     history: 'ALICEの後を継いだアメリカ軍の装備の仕組み「MOLLE」の大型ラック。帯状のテープに袋をいくつも付けられ、長い遠征の荷物を運べる。' },
 ];
 
 export const ITEMS: ItemDef[] = [...WEAPON_ITEMS, ...ARMOR_ITEMS, ...PACK_ITEMS];
 export const ITEM: Record<string, ItemDef> = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
 export const NO_ARMOR: ArmorDef = { id: 'none', slot: 'armor', tier: 0, name: 'なし', year: '', origin: '', taken: 1, speed: 1, history: '' };
-export const NO_PACK: PackDef = { id: 'none', slot: 'pack', tier: 0, name: 'なし', year: '', origin: '', capacity: 8, speed: 1, history: '' };
+export const NO_PACK: PackDef = { id: 'none', slot: 'pack', tier: 0, name: 'なし', year: '', origin: '', capacity: 30, speed: 1, history: '' };
 /** 予備の拳銃（主武器が拳銃でない隊員は全員これを持つ） */
 export const SIDEARM = 'm1911';
 

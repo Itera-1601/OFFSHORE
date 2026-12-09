@@ -6,7 +6,7 @@ import { GUNS, ROLE_OF, soldierOf, type GunId } from '../core/ops/gear';
 import { ITEM, armorOf, packOf, weaponOf } from '../core/ops/equipment';
 import {
   AREAS, AREA_NAME, AREA_W, FIRE_MODE, FIRE_MODES, MEDKIT_WEIGHT, OBJECTIVE_DESC, OBJECTIVE_NAME, STATE_NAME, WORLD_H, WORLD_W,
-  PISTOL_WEIGHT, candidates, gunOf, loadBlocker, loadWeight, squadAmmo, squadKits, squadPistol, squadTaken, switchBlocker, healBlocker, hideBlocker, objectiveOf, rescueBlocker, type Fighter, type Sortie,
+  AMMO_WEIGHT, PISTOL_WEIGHT, candidates, gunOf, loadBlocker, loadWeight, squadAmmo, squadKits, squadPistol, squadTaken, switchBlocker, healBlocker, hideBlocker, objectiveOf, rescueBlocker, type Fighter, type Sortie,
 } from '../core/ops/sortie';
 import { store, type Snapshot } from '../store';
 import { resName } from './format';
@@ -99,7 +99,7 @@ function Prep({ snap }: { snap: Snapshot }) {
                   <span className="good clip" style={{ fontSize: 12 }}>【{ROLE_OF[w.type]}】{w.name}（{GUNS[w.type].name}）・{armorOf(merc).name}</span>
                   <Stepper label="弾" value={p.load.ammo} steps={[-5, -1, 1, 5]} onStep={(d) => store.opLoad(merc.id, 'ammo', d)} />
                   <div style={{ display: 'flex', gap: 10 }}>
-                    <Stepper label="拳銃" value={p.load.pistol} steps={[-4, 4]} onStep={(d) => store.opLoad(merc.id, 'pistol', d)} />
+                    <Stepper label="拳銃" value={p.load.pistol} steps={[-2, 2]} onStep={(d) => store.opLoad(merc.id, 'pistol', d)} />
                     <Stepper label="キット" value={p.load.medkits} steps={[-1, 1]} onStep={(d) => store.opLoad(merc.id, 'medkits', d)} />
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -112,7 +112,7 @@ function Prep({ snap }: { snap: Snapshot }) {
             })}
           </div>
           <span className="sub clip">
-            本部の在庫：弾薬 {Math.floor(game.resources.ammo)}（割り振り {usedAmmo}）・救急キット {Math.floor(game.resources.medkit ?? 0)}（割り振り {usedKits}）　重さ：弾1＝1、拳銃弾{1 / PISTOL_WEIGHT}つ＝1、キット1＝{MEDKIT_WEIGHT}。装備は「装備」タブで替える
+            本部の在庫：弾薬 {Math.floor(game.resources.ammo)}（割り振り {usedAmmo}）・救急キット {Math.floor(game.resources.medkit ?? 0)}（割り振り {usedKits}）　重さ：弾1＝{AMMO_WEIGHT}、拳銃弾1＝{PISTOL_WEIGHT}、キット1＝{MEDKIT_WEIGHT}。装備は「装備」タブで替える
           </span>
           <div style={{ display: 'flex', gap: 8, marginTop: 'auto' }}>
             <button type="button" className="btn big" onClick={() => store.opCancel()}>やめる</button>

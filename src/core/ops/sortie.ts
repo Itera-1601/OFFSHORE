@@ -19,11 +19,12 @@ export const DOWN_SEC = 15;
 export const MAX_SQUAD = 4;
 /** 隊員1人が運べる量。弾薬1＝1、救急キット1＝5 */
 export const CARRY_PER_MEMBER = 25;
-export const MEDKIT_WEIGHT = 5;
-/** 拳銃弾は軽い（4つで重さ1） */
-export const PISTOL_WEIGHT = 0.25;
+/** 重さ：主武器の弾1つ＝5、拳銃弾1つ＝1、救急キット1つ＝10 */
+export const AMMO_WEIGHT = 5;
+export const MEDKIT_WEIGHT = 10;
+export const PISTOL_WEIGHT = 1;
 export const carryCap = (members: number) => members * CARRY_PER_MEMBER;
-export const loadWeight = (ammo: number, medkits: number, pistol = 0) => Math.ceil(ammo + medkits * MEDKIT_WEIGHT + pistol * PISTOL_WEIGHT);
+export const loadWeight = (ammo: number, medkits: number, pistol = 0) => ammo * AMMO_WEIGHT + medkits * MEDKIT_WEIGHT + pistol * PISTOL_WEIGHT;
 /** 遮蔽物の陰にいるときに受けるダメージ */
 const COVER_TAKEN = 0.65;
 export const AREA_NAME = ['上陸地点', '前線', '目標地点'];
@@ -245,8 +246,8 @@ export function loadBlocker(s: GameState, picks: SquadChoice[]): string | null {
 /** はじめに入れておく持ち物（バックパックの容量に合わせ、主武器の弾を多めに） */
 export function defaultLoad(capacity: number, ammoStock: number, kitStock: number): Load {
   const medkits = Math.min(1, kitStock);
-  const pistol = Math.min(4, Math.max(0, ammoStock));
-  const ammo = Math.max(0, Math.min(ammoStock - pistol, capacity - medkits * MEDKIT_WEIGHT - Math.ceil(pistol * PISTOL_WEIGHT)));
+  const pistol = Math.min(6, Math.max(0, ammoStock));
+  const ammo = Math.max(0, Math.min(ammoStock - pistol, Math.floor((capacity - medkits * MEDKIT_WEIGHT - pistol * PISTOL_WEIGHT) / AMMO_WEIGHT)));
   return { ammo, pistol, medkits };
 }
 
