@@ -126,7 +126,8 @@ class Store {
 
   newGame() {
     clearSave();
-    this.snap = { ...this.snap, game: createInitialState(Date.now() /* 種に使うだけ */), ui: { ...initialUI(), screen: 'game', hasSave: true }, battle: null, so: null };
+    const game = createInitialState(Date.now() /* 種に使うだけ */);
+    this.snap = { ...this.snap, game, now: game.lastTick, ui: { ...initialUI(), screen: 'game', hasSave: true }, battle: null, so: null };
     this.save();
     this.emit();
   }
