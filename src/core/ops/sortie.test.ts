@@ -1,3 +1,4 @@
+import { dedupeNames, makeMerc, uniqueName, type Merc } from '../people';
 import { describe, expect, it } from 'vitest';
 import { createInitialState } from '../game';
 import type { Mission } from '../missions';
@@ -249,5 +250,21 @@ describe('個人装備', () => {
     if (so.enemies.some((e) => e.kind === 'boss' && e.alive)) expect(so.enemies.length).toBeGreaterThan(before);
     before = so.reinfWaves;
     expect(before).toBeGreaterThanOrEqual(0);
+  });
+
+  it('傭兵の名前はかぶらない（かぶったらⅡを付ける）', () => {
+    const taken = ['ストーム'];
+    expect(uniqueName('ストーム', taken)).toBe('ストームⅡ');
+    const ms = [{ name: 'ケルプ' }, { name: 'ケルプ' }, { name: 'ケルプ' }] as Merc[];
+    dedupeNames(ms);
+    expect(ms.map((m) => m.name)).toEqual(['ケルプ', 'ケルプⅡ', 'ケルプⅢ']);
+    const names = new Set<string>();
+    const all: string[] = [];
+    for (let i = 0; i < 60; i++) {
+      const m = makeMerc(i, i * 13, true, 0, all);
+      all.push(m.name);
+      names.add(m.name);
+    }
+    expect(names.size).toBe(60);
   });
 });

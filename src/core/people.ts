@@ -65,7 +65,7 @@ const CALLSIGNS = [
   'ナーワル', 'ヘロン', 'スカル', 'トロール', 'ボルト', 'ファング', 'ジャッカル', 'ラム', 'コンパス', 'ノット',
 ];
 
-export function makeMerc(id: number, seed: number, prisoner: boolean, now: number): Merc {
+export function makeMerc(id: number, seed: number, prisoner: boolean, now: number, taken: string[] = []): Merc {
   const r = rng(seed);
   const apt: Aptitude = { combat: 1, research: 1, engineering: 1, intel: 1 };
   // 得意分野を1つ決めて高めに、他はばらつかせる
@@ -74,7 +74,7 @@ export function makeMerc(id: number, seed: number, prisoner: boolean, now: numbe
   for (const k of keys) apt[k] = k === best ? r.int(3, 5) : r.int(1, 3);
   return {
     id,
-    name: r.pick(CALLSIGNS),
+    name: uniqueName(r.pick(CALLSIGNS.filter((n) => !taken.includes(n))) ?? r.pick(CALLSIGNS), taken),
     apt,
     trust: prisoner ? PRISONER_START_TRUST : r.int(30, 50),
     dept: prisoner ? 'none' : best === 'combat' || r.next() < 0.5 ? 'combat' : 'none',
@@ -83,6 +83,25 @@ export function makeMerc(id: number, seed: number, prisoner: boolean, now: numbe
     fromPrisoner: prisoner,
     desertRisk: 0,
   };
+}
+
+const NUMERALS = ['', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ', 'Ⅵ', 'Ⅶ', 'Ⅷ', 'Ⅸ', 'Ⅹ'];
+/** 名前がかぶったら Ⅱ・Ⅲ… を付ける */
+export function uniqueName(base: string, taken: string[]): string {
+  for (let i = 0; i < 50; i++) {
+    const n = base + (NUMERALS[i] ?? String(i + 1));
+    if (!taken.includes(n)) return n;
+  }
+  return base;
+}
+
+/** 同じ名前の傭兵がいたら、あとの方に Ⅱ・Ⅲ… を付ける（古いセーブ用） */
+export function dedupeNames(mercs: Merc[]) {
+  const seen: string[] = [];
+  for (const m of mercs) {
+    if (seen.includes(m.name)) m.name = uniqueName(m.name, seen);
+    seen.push(m.name);
+  }
 }
 
 export const isRecruited = (m: Merc, now: number) => m.recruitUntil <= now;

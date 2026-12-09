@@ -81,7 +81,7 @@ export function tutorialMission(now: number): Mission {
 export function m3Defaults(now: number, mercCount: number) {
   const mercs: Merc[] = [];
   for (let i = 0; i < mercCount; i++) {
-    const m = makeMerc(i + 1, 1000 + i * 7919, false, now);
+    const m = makeMerc(i + 1, 1000 + i * 7919, false, now, mercs.map((x) => x.name));
     // 最初の傭兵は全員戦闘班で信頼度は普通以上
     m.dept = 'combat';
     mercs.push(m);
@@ -825,7 +825,7 @@ function applyBattleCore(s: GameState, missionId: number, r: BattleReport, squad
         const sure = m.kind === 'capture';
         if ((sure || cr.next() < PRISONER_CHANCE) && headcount(s) < mercCapacity(s)) {
           s.mercSeq += 1;
-          const p = makeMerc(s.mercSeq, m.seed + s.mercSeq * 101, true, now);
+          const p = makeMerc(s.mercSeq, m.seed + s.mercSeq * 101, true, now, s.mercs.map((x) => x.name));
           s.mercs.push(p);
           prisoners.push(p.name);
         }

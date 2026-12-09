@@ -1018,7 +1018,7 @@ export function applySortie(prev: GameState, so: Sortie, m: Mission | undefined,
   let recruits = 0;
   if (result === 'success' && r.next() < 0.5 && s.mercs.length < capacity) {
     s.mercSeq += 1;
-    s.mercs.push(makeMerc(s.mercSeq, so.seed + 31, true, now));
+    s.mercs.push(makeMerc(s.mercSeq, so.seed + 31, true, now, s.mercs.map((x) => x.name)));
     recruits = 1;
   }
   const best = Math.max(...so.allies.map((a) => a.dmgDealt));

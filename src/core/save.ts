@@ -1,3 +1,4 @@
+import { dedupeNames, type Merc } from './people';
 import { addItem, equipDefaults } from './ops/equipment';
 import { expansionSlots } from './game';
 import { createInitialState, dispatchDefaults, m2Defaults, m3Defaults, m4Defaults } from './game';
@@ -52,6 +53,8 @@ export function loadGame(now: number): GameState {
             s.resources.ammo = Math.max(Math.round(s.resources.ammo * 20), 3000);
           }
           // 新しい武器の種類とアタッチメントを追加したので、試せる分を倉庫に入れる
+          // 名前がかぶっている傭兵を見分けられるようにする
+          if (Array.isArray(s.mercs)) dedupeNames(s.mercs as Merc[]);
           if (s.econ < 4) {
             s.econ = 4;
             for (const id of ['m14', 'm79', 'reddot', 'bipod']) if (!s.codex.includes(id)) addItem(s as GameState, id, 1);
