@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OFFSHORE 暦のモック</title>
+<style>
+@font-face { font-family: 'DotGothic16'; src: url('../../src/assets/fonts/DotGothic16.woff2') format('woff2'); }
+:root { --bg:#0b1e2d; --panel:#102638; --line:#1f3a4f; --chip:#132c40; --text:#f2eee4; --muted:#a9b8c4; --accent:#e8a04a; --bad:#e2553f; --good:#7fd08a; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #000; font-family: 'DotGothic16', monospace; color: var(--text); }
+.screen { width: 100vw; height: 390px; background: var(--bg); position: relative; overflow: hidden; display: none; flex-direction: column; }
+.screen.on { display: flex; }
+/* 上の帯 */
+.top { display: flex; gap: 4px; padding: 4px; border-bottom: 1px solid var(--line); flex-wrap: nowrap; overflow: hidden; }
+.chip { background: var(--chip); padding: 3px 6px; font-size: 13px; white-space: nowrap; display: flex; align-items: center; gap: 3px; }
+.chip i { width: 7px; height: 7px; display: inline-block; }
+.date { background: #1d3a52; color: var(--accent); font-size: 14px; }
+.raid { background: #3a1a17; color: #ffb3a6; }
+.raid b { color: #fff; font-weight: normal; font-size: 15px; }
+.main { flex: 1; display: flex; min-height: 0; }
+.left { flex: 1; padding: 8px 10px; overflow: hidden; }
+.right { width: 190px; background: var(--panel); border-left: 2px solid var(--line); padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+h2 { font-size: 16px; font-weight: normal; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: baseline; }
+h2 small { font-size: 11px; color: var(--muted); }
+h3 { font-size: 15px; font-weight: normal; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.card { background: var(--panel); border: 1px solid var(--line); padding: 6px 8px; min-width: 0; }
+.card .row { display: flex; justify-content: space-between; align-items: center; }
+.card p { font-size: 12px; color: var(--muted); margin-top: 3px; }
+.lv { color: var(--accent); font-size: 12px; }
+.tag { background: var(--accent); color: #1a1006; font-size: 11px; padding: 1px 5px; }
+.stars { color: #ffd84a; font-size: 12px; }
+.left-weeks { color: var(--text); font-size: 12px; margin-top: 3px; }
+.kv { display: flex; justify-content: space-between; font-size: 13px; }
+.kv .neg { color: var(--bad); } .kv .pos { color: var(--text); }
+.muted { color: var(--muted); font-size: 12px; }
+.tabs { display: flex; justify-content: center; gap: 6px; border-top: 2px solid var(--line); padding: 4px; }
+.tab { width: 84px; text-align: center; font-size: 15px; padding: 4px 0; color: var(--muted); }
+.tab.on { color: var(--accent); border: 1px solid var(--accent); }
+.rest { margin-top: auto; background: #1d3a52; border: 2px solid var(--accent); padding: 6px; text-align: center; }
+.rest .btn { font-size: 17px; color: var(--accent); }
+.rest .plus { font-size: 11px; color: var(--good); margin-top: 3px; }
+.rest .minus { font-size: 11px; color: #ff9b8c; }
+/* 週の報告 */
+.dim { position: absolute; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; }
+.report { width: 400px; max-width: 92vw; background: var(--panel); border: 2px solid var(--accent); padding: 10px 14px; }
+.report .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+.report .head h3 { font-size: 18px; color: var(--accent); }
+.report .head span { font-size: 13px; color: var(--muted); }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 18px; }
+.cols .kv { font-size: 15px; }
+.sep { border-top: 1px solid var(--line); margin: 8px 0; }
+.ev { font-size: 14px; margin: 2px 0; }
+.ev.hot { color: #ffb3a6; }
+.ok { margin-top: 10px; background: var(--accent); color: #1a1006; text-align: center; font-size: 17px; padding: 6px; }
+.label { color: #fff; background: #333; font-size: 12px; padding: 2px 6px; position: absolute; right: 4px; bottom: 44px; opacity: .7; }
+</style>
+</head>
+<body>
+
+<!-- 1. 本部：上の帯に日付と襲撃までの週。収支は「毎週」 -->
+<section class="screen" id="s1">
+  <div class="top">
+    <div class="chip date">3月 第2週</div>
+    <div class="chip raid">襲撃まで <b>5</b>週</div>
+    <div class="chip"><i style="background:#f2c94c"></i>資金 2,000</div>
+    <div class="chip"><i style="background:#9aa7b1"></i>鋼材 1,200</div>
+    <div class="chip"><i style="background:#56c271"></i>電子 59</div>
+    <div class="chip"><i style="background:#d98b3a"></i>食料 400</div>
+    <div class="chip"><i style="background:#e2553f"></i>弾薬 3,000</div>
+    <div class="chip"><i style="background:#e85d8a"></i>救急 10</div>
+  </div>
+  <div class="main">
+    <div class="left">
+      <h2>本部の施設 <small>工事 0/2件</small></h2>
+      <div class="grid">
+        <div class="card"><div class="row"><h3>司令部</h3><span class="lv">Lv1</span></div><p>資金 +840/週・鋼材 +280/週</p></div>
+        <div class="card"><div class="row"><h3>兵舎</h3><span class="lv">Lv1</span></div><p>傭兵の上限 10人</p></div>
+        <div class="card"><div class="row"><h3>兵器工廠</h3><span class="lv">Lv1</span></div><p>弾薬 +2,800発/週</p></div>
+        <div class="card"><div class="row"><h3>医療棟</h3><span class="lv">Lv1</span></div><p>救急キット +8/週</p></div>
+        <div class="card"><div class="row"><h3>採掘リグ</h3><span class="lv">Lv1</span></div><p>修理中・あと2週</p></div>
+      </div>
+    </div>
+    <div class="right">
+      <h2>毎週の収支</h2>
+      <div class="kv"><span>資金</span><span class="pos">+840</span></div>
+      <div class="kv"><span>給料</span><span class="neg">−360</span></div>
+      <div class="kv"><span>鋼材</span><span class="pos">+280</span></div>
+      <div class="kv"><span>弾薬</span><span class="pos">+2,800</span></div>
+      <div class="kv"><span>救急</span><span class="pos">+8</span></div>
+      <div class="kv"><span>食料</span><span class="neg">−12</span></div>
+      <p class="muted" style="margin-top:6px">任務か「1週休む」で1週進む</p>
+    </div>
+  </div>
+  <div class="tabs"><div class="tab on">本部</div><div class="tab">任務</div><div class="tab">人材</div><div class="tab">装備</div></div>
+</section>
+
+<!-- 2. 任務：残り時間は週で数える。右に「1週休む」 -->
+<section class="screen" id="s2">
+  <div class="top">
+    <div class="chip date">3月 第2週</div>
+    <div class="chip raid">襲撃まで <b>5</b>週</div>
+    <div class="chip"><i style="background:#f2c94c"></i>資金 2,000</div>
+    <div class="chip"><i style="background:#9aa7b1"></i>鋼材 1,200</div>
+    <div class="chip"><i style="background:#56c271"></i>電子 59</div>
+    <div class="chip"><i style="background:#d98b3a"></i>食料 400</div>
+    <div class="chip"><i style="background:#e2553f"></i>弾薬 3,000</div>
+    <div class="chip"><i style="background:#e85d8a"></i>救急 10</div>
+  </div>
+  <div class="main">
+    <div class="left">
+      <h2>依頼ボード <small>1回の出撃＝1週</small></h2>
+      <div class="grid">
+        <div class="card"><div class="row"><span class="tag">制圧</span><span class="stars">★☆☆☆☆</span></div><h3>無人の灯台（訓練）</h3><p>資金 +400・鋼材 +150</p><div class="left-weeks">あと4週</div></div>
+        <div class="card"><div class="row"><span class="tag">救出</span><span class="stars">★★☆☆☆</span></div><h3>前線補給所の守備兵</h3><p>資金 +462</p><div class="left-weeks">今週まで</div></div>
+        <div class="card"><div class="row"><span class="tag">制圧</span><span class="stars">★★☆☆☆</span></div><h3>密輸港</h3><p>資金 +660・鋼材 +160</p><div class="left-weeks">あと2週</div></div>
+        <div class="card"><div class="row"><span class="tag">制圧</span><span class="stars">★★☆☆☆</span></div><h3>通信中継所</h3><p>資金 +660・鋼材 +160</p><div class="left-weeks">あと2週</div></div>
+      </div>
+    </div>
+    <div class="right">
+      <h2>任務</h2>
+      <p class="muted">依頼を選ぶと詳細が出る</p>
+      <div class="rest">
+        <div class="btn">1週休む</div>
+        <div class="plus">疲労 大きく回復<br>生産 ×1.5・修理 ×2</div>
+        <div class="minus">収入なし・給料 −360</div>
+      </div>
+    </div>
+  </div>
+  <div class="tabs"><div class="tab">本部</div><div class="tab on">任務</div><div class="tab">人材</div><div class="tab">装備</div></div>
+</section>
+
+<!-- 3. 任務から帰ったとき：この1週間の基地 -->
+<section class="screen" id="s3">
+  <div class="top">
+    <div class="chip date">3月 第3週</div>
+    <div class="chip raid">襲撃まで <b>4</b>週</div>
+    <div class="chip"><i style="background:#f2c94c"></i>資金 2,300</div>
+    <div class="chip"><i style="background:#9aa7b1"></i>鋼材 1,640</div>
+    <div class="chip"><i style="background:#56c271"></i>電子 59</div>
+    <div class="chip"><i style="background:#d98b3a"></i>食料 388</div>
+    <div class="chip"><i style="background:#e2553f"></i>弾薬 4,960</div>
+    <div class="chip"><i style="background:#e85d8a"></i>救急 16</div>
+  </div>
+  <div class="main"><div class="left"></div><div class="right"></div></div>
+  <div class="tabs"><div class="tab on">本部</div><div class="tab">任務</div><div class="tab">人材</div><div class="tab">装備</div></div>
+  <div class="dim">
+    <div class="report">
+      <div class="head"><h3>この1週間の基地</h3><span>3月 第2週 → 第3週</span></div>
+      <div class="cols">
+        <div class="kv"><span>資金</span><span>+300</span></div>
+        <div class="kv"><span>弾薬</span><span>+1,960</span></div>
+        <div class="kv"><span>鋼材</span><span>+440</span></div>
+        <div class="kv"><span>救急</span><span>+6</span></div>
+      </div>
+      <p class="muted" style="margin-top:4px">資金は 報酬 +660・給料 −360</p>
+      <div class="sep"></div>
+      <div class="ev">採掘リグの修理 あと1週</div>
+      <div class="ev">派遣のミラーが帰還</div>
+      <div class="ev hot">襲撃まで あと4週</div>
+      <div class="ok">OK</div>
+    </div>
+  </div>
+</section>
+
+<script>
+  const s = new URLSearchParams(location.search).get('s');
+  document.querySelectorAll('.screen').forEach((el, i) => { if (!s || String(i + 1) === s) el.classList.add('on'); });
+  if (!s) document.querySelectorAll('.screen').forEach((el) => { el.style.marginBottom = '8px'; });
+</script>
+</body>
+</html>
