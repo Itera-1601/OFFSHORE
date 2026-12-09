@@ -110,13 +110,16 @@ const NAME_GROUPS: Record<string, string> = {
   ガーナ: 'メンサー',
   エチオピア: 'ベケレ',
   セネガル: 'ンディアイ',
-  日本: '黒田 真壁 一ノ瀬 加藤 藤堂 桐生 鷹野 榊 神崎 氷室 柏木 高峰',
+  日本: 'クロダ マカベ イチノセ カトウ トウドウ キリュウ タカノ サカキ カンザキ ヒムロ カシワギ タカミネ',
 };
 export const NAME_ORIGIN: Record<string, string> = Object.fromEntries(
   Object.entries(NAME_GROUPS).flatMap(([country, names]) => names.split(' ').map((n) => [n, country])),
 );
 const CALLSIGNS = Object.keys(NAME_ORIGIN);
 const INITIALS = 'ABCDEFGHJKLMNPRSTVW';
+const KANJI_TO_KANA: Record<string, string> = Object.fromEntries(
+  '黒田 真壁 一ノ瀬 加藤 藤堂 桐生 鷹野 榊 神崎 氷室 柏木 高峰'.split(' ').map((k, i) => [k, 'クロダ マカベ イチノセ カトウ トウドウ キリュウ タカノ サカキ カンザキ ヒムロ カシワギ タカミネ'.split(' ')[i]]),
+);
 /** 名前から頭文字（J・ミラー の J・）を外す */
 const baseName = (n: string) => n.replace(/^[A-Z]・/, '');
 /** 出身の国（分からなければ空） */
@@ -158,6 +161,9 @@ export function uniqueName(base: string, taken: string[], seed = 0): string {
 export function dedupeNames(mercs: Merc[]) {
   const seen: string[] = [];
   for (const m of mercs) {
+    // 漢字だった日本の苗字はカタカナに直す
+    const kana = KANJI_TO_KANA[baseName(m.name)];
+    if (kana) m.name = m.name.replace(baseName(m.name), kana);
     const known = baseName(m.name) in NAME_ORIGIN;
     if (!known || seen.includes(m.name)) m.name = uniqueName('', [...seen, ...mercs.map((x) => x.name), ''], m.id * 7 + 3);
     seen.push(m.name);
