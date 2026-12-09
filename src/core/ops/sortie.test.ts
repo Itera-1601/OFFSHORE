@@ -252,19 +252,15 @@ describe('個人装備', () => {
     expect(before).toBeGreaterThanOrEqual(0);
   });
 
-  it('傭兵の名前はかぶらない（かぶったらⅡを付ける）', () => {
-    const taken = ['ストーム'];
-    expect(uniqueName('ストーム', taken)).toBe('ストームⅡ');
-    const ms = [{ name: 'ケルプ' }, { name: 'ケルプ' }, { name: 'ケルプ' }] as Merc[];
+  it('傭兵の名前はかぶらない（数字は付けない）', () => {
+    expect(uniqueName('ストーム', ['ストーム'])).not.toBe('ストーム');
+    const ms = [{ id: 1, name: 'ケルプ' }, { id: 2, name: 'ケルプ' }, { id: 3, name: 'オルカⅡ' }] as Merc[];
     dedupeNames(ms);
-    expect(ms.map((m) => m.name)).toEqual(['ケルプ', 'ケルプⅡ', 'ケルプⅢ']);
-    const names = new Set<string>();
+    const names = ms.map((m) => m.name);
+    expect(new Set(names).size).toBe(3);
+    expect(names.some((n) => /[ⅡⅢ]/.test(n))).toBe(false);
     const all: string[] = [];
-    for (let i = 0; i < 60; i++) {
-      const m = makeMerc(i, i * 13, true, 0, all);
-      all.push(m.name);
-      names.add(m.name);
-    }
-    expect(names.size).toBe(60);
+    for (let i = 0; i < 400; i++) all.push(makeMerc(i, i * 13, true, 0, all).name);
+    expect(new Set(all).size).toBe(400);
   });
 });

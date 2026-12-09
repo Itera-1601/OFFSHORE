@@ -63,7 +63,22 @@ const CALLSIGNS = [
   'スナイプ', 'ガンネル', 'ケルプ', 'マーリン', 'オルカ', 'スティングレイ', 'コーラル', 'ストーム', 'ソナー', 'ブレイカー',
   'グラウス', 'ペリカン', 'ハリケーン', 'ドック', 'ランタン', 'フック', 'スクリュー', 'ワイヤー', 'ビーコン', 'クラーケン',
   'ナーワル', 'ヘロン', 'スカル', 'トロール', 'ボルト', 'ファング', 'ジャッカル', 'ラム', 'コンパス', 'ノット',
+  'アルバトロス', 'バラクーダ', 'ドルフィン', 'シャーク', 'セイレーン', 'ブラスト', 'ハイドラ', 'リヴァイアサン', 'トライデント', 'ネプチューン',
+  'ゼファー', 'ノヴァ', 'ノマド', 'ヴォルト', 'カワセミ', 'ミサゴ', 'カツオドリ', 'ウミネコ', 'ジャベリン', 'メイス',
+  'マンタ', 'ワイバーン', 'グリフォン', 'ケルベロス', 'カジキ', 'シャチ', 'クジラ', 'タロン', 'ピラニア', 'アロワナ',
+  'タイフーン', 'サイクロン', 'ブリザード', 'スコール', 'ミスト', 'ガスト', 'サンダー', 'ライトニング', 'オーロラ', 'エコー',
+  'レーダー', 'ペリスコープ', 'トーピード', 'ミサイル', 'ロケット', 'キャノン', 'モルタル', 'グレネード', 'フレア', 'スモーク',
+  'ハンマー', 'アックス', 'ナイフ', 'ブレード', 'サーベル', 'ランス', 'スピア', 'アロー', 'クロスボウ', 'シールド',
+  'ウルフ', 'ベア', 'タイガー', 'パンサー', 'コブラ', 'イーグル', 'ホーク', 'ファルコン', 'レイヴン', 'クロウ',
+  'ライノ', 'バイソン', 'ハイエナ', 'ゴリラ', 'マンバ', 'スコーピオン', 'ホーネット', 'ワスプ', 'スパイダー', 'マンティス',
+  'ジャガー', 'リンクス', 'オセロット', 'コヨーテ', 'ディンゴ', 'バジャー', 'ウルヴァリン', 'ミンク', 'フェレット', 'ストーク',
+  'キール', 'マスト', 'レンジャー', 'ラダー', 'デッキ', 'ブリッジ', 'ハッチ', 'キャプスタン', 'ウインチ', 'ブーム',
+  'ジブ', 'スパー', 'ロープ', 'カッター', 'スループ', 'フリゲート', 'コルベット', 'ガレオン', 'ラフト', 'カヌー',
+  'サルベージ', 'ダイバー', 'スキッパー', 'ボースン', 'パーサー', 'ミラージュ', 'チャート', 'バンシー', 'ヴァルキリー', 'サイレン',
+  'ゴースト', 'シャドウ', 'ファントム', 'レイス', 'ジョーカー', 'エース', 'キング', 'ジャック', 'ダイス', 'ラッキー',
 ];
+/** 名前を使い切ったら付ける呼び名 */
+const PREFIXES = ['ブラック', 'レッド', 'ホワイト', 'ブルー', 'アイアン', 'サイレント', 'ワイルド', 'ビッグ', 'リトル', 'オールド', 'ゴールド', 'ストーン', 'ナイト', 'ダスト', 'ソルト'];
 
 export function makeMerc(id: number, seed: number, prisoner: boolean, now: number, taken: string[] = []): Merc {
   const r = rng(seed);
@@ -74,7 +89,7 @@ export function makeMerc(id: number, seed: number, prisoner: boolean, now: numbe
   for (const k of keys) apt[k] = k === best ? r.int(3, 5) : r.int(1, 3);
   return {
     id,
-    name: uniqueName(r.pick(CALLSIGNS.filter((n) => !taken.includes(n))) ?? r.pick(CALLSIGNS), taken),
+    name: uniqueName(r.pick(CALLSIGNS), taken, r.int(0, 9999)),
     apt,
     trust: prisoner ? PRISONER_START_TRUST : r.int(30, 50),
     dept: prisoner ? 'none' : best === 'combat' || r.next() < 0.5 ? 'combat' : 'none',
@@ -85,21 +100,24 @@ export function makeMerc(id: number, seed: number, prisoner: boolean, now: numbe
   };
 }
 
-const NUMERALS = ['', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ', 'Ⅵ', 'Ⅶ', 'Ⅷ', 'Ⅸ', 'Ⅹ'];
-/** 名前がかぶったら Ⅱ・Ⅲ… を付ける */
-export function uniqueName(base: string, taken: string[]): string {
-  for (let i = 0; i < 50; i++) {
-    const n = base + (NUMERALS[i] ?? String(i + 1));
+/** かぶらない名前：まだ使っていない呼び名、使い切ったら「ブラック・オルカ」のように組み合わせる */
+export function uniqueName(base: string, taken: string[], seed = 0): string {
+  if (!taken.includes(base)) return base;
+  const free = CALLSIGNS.filter((n) => !taken.includes(n));
+  if (free.length) return free[Math.abs(seed) % free.length];
+  for (let i = 0; i < PREFIXES.length * CALLSIGNS.length; i++) {
+    const n = `${PREFIXES[(i + seed) % PREFIXES.length]}・${CALLSIGNS[(i * 7 + seed) % CALLSIGNS.length]}`;
     if (!taken.includes(n)) return n;
   }
   return base;
 }
 
-/** 同じ名前の傭兵がいたら、あとの方に Ⅱ・Ⅲ… を付ける（古いセーブ用） */
+/** 同じ名前や「〇〇Ⅱ」の名前を、かぶらない別の呼び名にする（古いセーブ用） */
 export function dedupeNames(mercs: Merc[]) {
   const seen: string[] = [];
   for (const m of mercs) {
-    if (seen.includes(m.name)) m.name = uniqueName(m.name, seen);
+    const stripped = m.name.replace(/[ⅡⅢⅣⅤⅥⅦⅧⅨⅩ]$/, '');
+    if (stripped !== m.name || seen.includes(m.name)) m.name = uniqueName(stripped, [...seen, ...mercs.map((x) => x.name), stripped], m.id);
     seen.push(m.name);
   }
 }
