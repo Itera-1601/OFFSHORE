@@ -55,7 +55,7 @@ function Prep({ snap }: { snap: Snapshot }) {
         <span className="muted">{OBJECTIVE_DESC[obj]}</span>
       </div>
       <div style={{ flex: 1, display: 'flex', gap: 10, minHeight: 0 }}>
-        <div className="box" style={{ width: 270, display: 'flex', flexDirection: 'column', gap: 4, overflowY: 'auto' }}>
+        <div className="box" style={{ width: 230, display: 'flex', flexDirection: 'column', gap: 4, overflowY: 'auto' }}>
           {cands.length === 0 && <span className="muted">けがや勧誘中で、出せる傭兵がいない。</span>}
           {groups.map((g) => (
             <div key={g.t} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -77,12 +77,12 @@ function Prep({ snap }: { snap: Snapshot }) {
           ))}
         </div>
         <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div className="pcols">
             {[0, 1, 2, 3].map((i) => {
               const p = prep.picks[i];
               const merc = p && game.mercs.find((x) => x.id === p.mercId);
               if (!p || !merc) {
-                return <div key={i} className="strip empty">空き（左から選ぶ）</div>;
+                return <div key={i} className="pcol empty">空き<br />左から選ぶ</div>;
               }
               const st = soldierOf(merc);
               const w = weaponOf(merc);
@@ -90,18 +90,16 @@ function Prep({ snap }: { snap: Snapshot }) {
               const wt = loadWeight(w.type, p.load.ammo, p.load.medkits, p.load.pistol);
               const gm = GUNS[w.type];
               return (
-                <div key={i} className={`strip role-${ROLE_OF[w.type]}`}>
-                  <div className="who">
-                    <span className="clip" style={{ fontSize: 18 }}><Rank power={st.power} />{merc.name}<span className="amber" style={{ fontSize: 14 }}> {st.power}</span></span>
-                    <span className="good clip" style={{ fontSize: 14 }}>{ROLE_OF[w.type]}・{w.name}</span>
-                    <span className="wt">
-                      <span className="hpbig grow" style={{ height: 8 }}><span style={{ height: 8, width: `${Math.min(100, (wt / cap) * 100)}%`, background: wt > cap ? '#ff6b5b' : '#f2b33d' }} /></span>
-                      <span className={wt > cap ? 'bad' : 'amber'}>{wt}/{cap}</span>
-                    </span>
-                  </div>
+                <div key={i} className={`pcol role-${ROLE_OF[w.type]}`}>
+                  <span className="clip" style={{ fontSize: 18 }}><Rank power={st.power} />{merc.name}<span className="amber" style={{ fontSize: 14 }}> {st.power}</span></span>
+                  <span className="good clip" style={{ fontSize: 14 }}>{ROLE_OF[w.type]}・{w.name}</span>
                   <Stepper label="弾倉" note={`${gm.mag}発`} value={p.load.ammo} onStep={(d) => store.opLoad(merc.id, 'ammo', d)} />
-                  {w.type !== 'hg' ? <Stepper label="拳銃" value={p.load.pistol} onStep={(d) => store.opLoad(merc.id, 'pistol', d)} /> : <span style={{ width: 170 }} />}
+                  {w.type !== 'hg' && <Stepper label="拳銃" value={p.load.pistol} onStep={(d) => store.opLoad(merc.id, 'pistol', d)} />}
                   <Stepper label="キット" value={p.load.medkits} onStep={(d) => store.opLoad(merc.id, 'medkits', d)} />
+                  <span className="wt">
+                    <span className="hpbig" style={{ height: 10 }}><span style={{ height: 10, width: `${Math.min(100, (wt / cap) * 100)}%`, background: wt > cap ? '#ff6b5b' : '#f2b33d' }} /></span>
+                    <span><span className="sub">重さ </span><span className={wt > cap ? 'bad' : 'amber'}>{wt}/{cap}</span></span>
+                  </span>
                 </div>
               );
             })}
