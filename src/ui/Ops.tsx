@@ -1,5 +1,5 @@
 import './ops.css';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { busyMercs, levelOf } from '../core/game';
 import { TRUST_NAME, trustTier } from '../core/people';
 import { GUNS, ROLE_OF, soldierOf, type GunId } from '../core/ops/gear';
@@ -77,16 +77,12 @@ function Prep({ snap }: { snap: Snapshot }) {
           ))}
         </div>
         <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {[0, 1, 2, 3].map((i) => {
               const p = prep.picks[i];
               const merc = p && game.mercs.find((x) => x.id === p.mercId);
               if (!p || !merc) {
-                return (
-                  <div key={i} className="box muted" style={{ minHeight: 150, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    空き（左から選ぶ）
-                  </div>
-                );
+                return <div key={i} className="strip empty">空き（左から選ぶ）</div>;
               }
               const st = soldierOf(merc);
               const w = weaponOf(merc);
@@ -94,23 +90,18 @@ function Prep({ snap }: { snap: Snapshot }) {
               const wt = loadWeight(w.type, p.load.ammo, p.load.medkits, p.load.pistol);
               const gm = GUNS[w.type];
               return (
-                <div key={i} className="box" style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                  <span style={{ fontSize: 15 }}>
-                    <Rank power={st.power} />
-                    {merc.name}
-                    <span className="amber" style={{ fontSize: 14 }}>　{st.power}</span>
-                  </span>
-                  <span className="good clip" style={{ fontSize: 14 }}>{ROLE_OF[w.type]}・{w.name}</span>
-                  <Stepper label="弾倉" note={`${gm.mag}発 重${gm.magWeight}`} value={p.load.ammo} unit="本" steps={[-5, -1, 1, 5]} onStep={(d) => store.opLoad(merc.id, 'ammo', d)} />
-                  <div style={{ display: 'flex', gap: 10 }}>
-                    {w.type !== 'hg' && <Stepper label="拳銃" value={p.load.pistol} unit="本" steps={[-1, 1]} onStep={(d) => store.opLoad(merc.id, 'pistol', d)} />}
-                    <Stepper label="キット" value={p.load.medkits} steps={[-1, 1]} onStep={(d) => store.opLoad(merc.id, 'medkits', d)} />
+                <div key={i} className={`strip role-${ROLE_OF[w.type]}`}>
+                  <div className="who">
+                    <span className="clip" style={{ fontSize: 18 }}><Rank power={st.power} />{merc.name}<span className="amber" style={{ fontSize: 14 }}> {st.power}</span></span>
+                    <span className="good clip" style={{ fontSize: 14 }}>{ROLE_OF[w.type]}・{w.name}</span>
+                    <span className="wt">
+                      <span className="hpbig grow" style={{ height: 8 }}><span style={{ height: 8, width: `${Math.min(100, (wt / cap) * 100)}%`, background: wt > cap ? '#ff6b5b' : '#f2b33d' }} /></span>
+                      <span className={wt > cap ? 'bad' : 'amber'}>{wt}/{cap}</span>
+                    </span>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span className="sub">重さ</span>
-                    <span className="hpbig grow" style={{ height: 6 }}><span style={{ height: 6, width: `${Math.min(100, (wt / cap) * 100)}%`, background: wt > cap ? '#ff6b5b' : '#f2b33d' }} /></span>
-                    <span className={wt > cap ? 'bad' : 'amber'} style={{ fontSize: 15 }}>{wt}/{cap}</span>
-                  </div>
+                  <Stepper label="弾倉" note={`${gm.mag}発`} value={p.load.ammo} onStep={(d) => store.opLoad(merc.id, 'ammo', d)} />
+                  {w.type !== 'hg' ? <Stepper label="拳銃" value={p.load.pistol} onStep={(d) => store.opLoad(merc.id, 'pistol', d)} /> : <span style={{ width: 170 }} />}
+                  <Stepper label="キット" value={p.load.medkits} onStep={(d) => store.opLoad(merc.id, 'medkits', d)} />
                 </div>
               );
             })}
@@ -130,18 +121,44 @@ function Prep({ snap }: { snap: Snapshot }) {
   );
 }
 
-function Stepper({ label, note, value, unit, steps, onStep }: { label: string; note?: string; value: number; unit?: string; steps: number[]; onStep: (d: number) => void }) {
+function Stepper({ label, note, value, onStep }: { label: string; note?: string; value: number; onStep: (d: number) => void }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-      <span style={{ fontSize: 15, display: 'flex', flexDirection: 'column', lineHeight: 1.1 }}>{label}{note && <small className="sub">{note}</small>}</span>
-      {steps.filter((d) => d < 0).map((d) => (
-        <button key={d} type="button" className="btn step" onClick={() => onStep(d)} aria-label={`${label}を${-d}減らす`}>{d}</button>
-      ))}
-      <span className="amber" style={{ fontSize: 18, minWidth: 30, textAlign: 'center' }}>{value}{unit && <small style={{ fontSize: 11 }}>{unit}</small>}</span>
-      {steps.filter((d) => d > 0).map((d) => (
-        <button key={d} type="button" className="btn step" onClick={() => onStep(d)} aria-label={`${label}を${d}増やす`}>+{d}</button>
-      ))}
+    <div className="stepper">
+      <span className="sl">{label}{note && <small>{note}</small>}</span>
+      <HoldButton label={`${label}を減らす`} onStep={() => onStep(-1)}>−</HoldButton>
+      <span className="sv">{value}</span>
+      <HoldButton label={`${label}を増やす`} onStep={() => onStep(1)}>＋</HoldButton>
     </div>
+  );
+}
+
+/** 押しっぱなしで連続して増減するボタン */
+function HoldButton({ label, onStep, children }: { label: string; onStep: () => void; children: React.ReactNode }) {
+  const timer = useRef<number | null>(null);
+  const stop = () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+  };
+  const start = (e: React.PointerEvent) => {
+    e.preventDefault();
+    stop();
+    onStep();
+    const repeat = (delay: number) => {
+      timer.current = window.setTimeout(() => {
+        onStep();
+        repeat(Math.max(60, delay * 0.8));
+      }, delay);
+    };
+    repeat(400);
+  };
+  useEffect(() => stop, []);
+  return (
+    <button type="button" className="btn step" aria-label={label}
+      onPointerDown={start} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop}
+      onContextMenu={(e) => e.preventDefault()}
+      onClick={(e) => { if (e.detail === 0) onStep(); }}>
+      {children}
+    </button>
   );
 }
 
