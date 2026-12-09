@@ -17,15 +17,16 @@ import { clearSave, hasSave, loadGame, saveGame } from './core/save';
 import { TUTORIAL } from './ui/tutorial';
 import type { FacilityId, GameState } from './core/types';
 import { mercCapacity, busyMercs, hqUpgradeTarget, startHqBuild } from './core/game';
-import { suggestGun, soldierOf, type GunId } from './core/ops/gear';
+import { soldierOf } from './core/ops/gear';
+import { ITEM, craft, equip, packOf, type Slot } from './core/ops/equipment';
 
 import {
-  DT, applySortie, candidates, createSortie, defaultLoad, loadBlocker, heal, setFireMode, switchWeapon, rescue, retreat as retreatSortie, step, toggleHide,
+  DT, applySortie, candidates, createSortie, defaultLoad, loadBlocker, loadWeight, heal, setFireMode, switchWeapon, rescue, retreat as retreatSortie, step, toggleHide,
   type FireMode, type Load, type Sortie, type SortieSummary, type SquadChoice,
 } from './core/ops/sortie';
 import { playEvents } from './ui/sound';
 
-export type Tab = 'base' | 'missions' | 'squads' | 'weapons' | 'people';
+export type Tab = 'base' | 'missions' | 'squads' | 'weapons' | 'people' | 'gear';
 
 export interface UIState {
   selected: Hex | null;
@@ -39,7 +40,7 @@ export interface UIState {
   screen: 'title' | 'game';
   hasSave: boolean;
   deploySel: number | null; // 配置フェーズで選んでいる兵器（戦闘内ID）
-  opPrep: { missionId: number; picks: SquadChoice[]; load: Load } | null;
+  opPrep: { missionId: number; picks: SquadChoice[] } | null;
   opSel: number | null;
   opSummary: SortieSummary | null;
 }
@@ -524,14 +525,39 @@ class Store {
     this.emit();
   }
 
+  /** 前回の持ち物（傭兵ごと） */
+  private lastLoads: Record<number, Load> = {};
+
+  /** 本部の在庫のうち、まだ誰にも割り振っていない分 */
+  private freeStock(picks: SquadChoice[], except?: number) {
+    const g = this.snap.game;
+    const others = picks.filter((p) => p.mercId !== except);
+    return {
+      ammo: Math.floor(g.resources.ammo) - others.reduce((a, p) => a + p.load.ammo + p.load.pistol, 0),
+      kits: Math.floor(g.resources.medkit ?? 0) - others.reduce((a, p) => a + p.load.medkits, 0),
+    };
+  }
+
+  private pickFor(mercId: number, picks: SquadChoice[]): SquadChoice {
+    const m = this.snap.game.mercs.find((x) => x.id === mercId)!;
+    const free = this.freeStock(picks, mercId);
+    const last = this.lastLoads[mercId];
+    const cap = packOf(m).capacity;
+    const load = last && loadWeight(last.ammo, last.medkits, last.pistol) <= cap && last.ammo + last.pistol <= free.ammo && last.medkits <= free.kits
+      ? last
+      : defaultLoad(cap, Math.max(0, free.ammo), Math.max(0, free.kits));
+    return { mercId, load };
+  }
+
   opPrepare(missionId: number) {
     const g = this.snap.game;
     const cands = candidates(g, Date.now(), busyMercs(g))
       .map((m) => ({ m, p: soldierOf(m).power }))
       .sort((a, b) => b.p - a.p)
       .slice(0, 4);
-    const picks = cands.map(({ m }, i) => ({ mercId: m.id, gun: suggestGun(m, i) }));
-    this.setUI({ mode: 'op', opPrep: { missionId, picks, load: defaultLoad(g, Math.max(1, picks.length)) }, opSummary: null, opSel: null, speed: 1 });
+    const picks: SquadChoice[] = [];
+    for (const { m } of cands) picks.push(this.pickFor(m.id, picks));
+    this.setUI({ mode: 'op', opPrep: { missionId, picks }, opSummary: null, opSel: null, speed: 1 });
   }
 
   opTogglePick(mercId: number) {
@@ -542,28 +568,51 @@ class Store {
       this.toast('部隊は4人まで', true);
       return;
     }
-    const m = this.snap.game.mercs.find((x) => x.id === mercId);
-    const picks = has ? prep.picks.filter((p) => p.mercId !== mercId) : [...prep.picks, { mercId, gun: m ? suggestGun(m, prep.picks.length) : ('ar' as GunId) }];
+    const picks = has ? prep.picks.filter((p) => p.mercId !== mercId) : [...prep.picks, this.pickFor(mercId, prep.picks)];
     this.setUI({ opPrep: { ...prep, picks } });
   }
 
-  opSetGun(mercId: number, gun: GunId) {
+  /** 隊員ごとの持ち物を増やす・減らす（バックパックの容量と本部の在庫まで） */
+  opLoad(mercId: number, kind: keyof Load, delta: number) {
     const prep = this.snap.ui.opPrep;
     if (!prep) return;
-    this.setUI({ opPrep: { ...prep, picks: prep.picks.map((p) => (p.mercId === mercId ? { ...p, gun } : p)) } });
+    const p = prep.picks.find((x) => x.mercId === mercId);
+    const m = this.snap.game.mercs.find((x) => x.id === mercId);
+    if (!p || !m) return;
+    const free = this.freeStock(prep.picks, mercId);
+    const cap = packOf(m).capacity;
+    const next = { ...p.load, [kind]: Math.max(0, p.load[kind] + delta) };
+    if (next.ammo + next.pistol > free.ammo || next.medkits > free.kits) {
+      this.toast('本部の在庫が足りない', true);
+      return;
+    }
+    if (delta > 0 && loadWeight(next.ammo, next.medkits, next.pistol) > cap) {
+      this.toast(`${m.name}のバックパックがいっぱい`, true);
+      return;
+    }
+    this.lastLoads[mercId] = next;
+    this.setUI({ opPrep: { ...prep, picks: prep.picks.map((x) => (x.mercId === mercId ? { ...x, load: next } : x)) } });
   }
 
-  /** 持ち物を増やす・減らす */
-  opLoad(kind: keyof Load, delta: number) {
-    const prep = this.snap.ui.opPrep;
-    if (!prep) return;
-    const g = this.snap.game;
-    // 主武器の弾と拳銃弾は、どちらも本部の弾薬から出す
-    const stock = kind === 'ammo' ? Math.floor(g.resources.ammo) - prep.load.pistol
-      : kind === 'pistol' ? Math.floor(g.resources.ammo) - prep.load.ammo
-      : Math.floor(g.resources.medkit ?? 0);
-    const v = Math.max(0, Math.min(stock, prep.load[kind] + delta));
-    this.setUI({ opPrep: { ...prep, load: { ...prep.load, [kind]: v } } });
+  // ───────── 装備 ─────────
+
+  equipItem(mercId: number, slot: Slot, id: string | null) {
+    const r = equip(this.fresh(), mercId, slot, id);
+    if (!r.ok) this.toast(r.reason, true);
+    else {
+      this.setGame(r.state);
+      this.save();
+    }
+  }
+
+  craftItem(id: string) {
+    const r = craft(this.fresh(), id);
+    if (!r.ok) this.toast(r.reason, true);
+    else {
+      this.setGame(r.state);
+      this.save();
+      this.toast(`${ITEM[id].name}を作った`);
+    }
   }
 
   opCancel() {
@@ -575,12 +624,12 @@ class Store {
     const g = this.snap.game;
     const m = g.missions.find((x) => x.id === prep?.missionId);
     if (!prep || !m || prep.picks.length === 0) return;
-    const why = loadBlocker(g, prep.picks.length, prep.load);
+    const why = loadBlocker(g, prep.picks);
     if (why) {
       this.toast(why, true);
       return;
     }
-    this.snap = { ...this.snap, so: createSortie(g, m, prep.picks, prep.load) };
+    this.snap = { ...this.snap, so: createSortie(g, m, prep.picks) };
     this.setUI({ opPrep: null, opSel: null });
   }
 

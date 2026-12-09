@@ -420,3 +420,10 @@ small.low, .low { color: #ff8f7a; font-size: calc(10.5px * var(--u)); }
 .tab .dot { display: inline-block; margin-left: calc(4px * var(--u)); min-width: calc(14px * var(--u)); padding: 0 calc(3px * var(--u)); background: var(--bad); color: #fff; font-size: calc(10px * var(--u)); }
 
 .rank { display: inline-block; min-width: 1.4em; text-align: center; border: 2px solid; line-height: 1.2; margin-right: 0.3em; font-weight: 700; background: rgba(0,0,0,.35); }
+
+.modes { display: flex; gap: calc(4px * var(--u)); }
+.modes .small.on { border-color: var(--accent); color: var(--accent); }
+.gearlist { display: flex; flex-direction: column; gap: calc(6px * var(--u)); overflow-y: auto; }
+.grouphead { margin: calc(4px * var(--u)) 0 calc(2px * var(--u)); font-size: calc(12px * var(--u)); font-weight: 400; color: var(--muted, #8aa0b5); }
+.slot { margin-bottom: calc(6px * var(--u)); }
+.history { line-height: 1.6; }

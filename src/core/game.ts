@@ -1,4 +1,5 @@
 import type { BattleReport } from './battle';
+import { equipDefaults } from './ops/equipment';
 import {
   DEFENSE_MAX_LEVEL, DEFENSE_SLOTS, FIRST_RAID_DELAY, RAID_INTERVAL, defenseCost, generateRaid, lootFor, warnLead,
 } from './defense';
@@ -43,10 +44,13 @@ export function createInitialState(now: number): GameState {
     tutorial: { step: 0, done: false },
     ...m4Defaults(),
     fragments: {},
+    armory: {},
+    codex: [],
     ...dispatchDefaults(),
   };
   s.missions = [tutorialMission(now)];
   s.missionSeq = 1;
+  equipDefaults(s);
   return s;
 }
 

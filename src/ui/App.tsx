@@ -10,12 +10,14 @@ import { TitleScreen, TutorialOverlay } from './Intro';
 import { MissionsView } from './Missions';
 import { OpsScreen } from './Ops';
 import { PeopleView } from './People';
+import { GearView } from './Gear';
 import { fmtDuration, fmtNum, fmtTime, resColor, resName, signed } from './format';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'base', label: '本部' },
   { id: 'missions', label: '任務' },
   { id: 'people', label: '人材' },
+  { id: 'gear', label: '装備' },
 ];
 
 /** 上の帯に出す資源（今のゲームで使うものだけ） */
@@ -46,6 +48,7 @@ export function App() {
       {tab === 'base' && <HqView game={game} now={snap.now} />}
       {tab === 'missions' && <MissionsView snap={snap} />}
       {tab === 'people' && <PeopleView snap={snap} />}
+      {tab === 'gear' && <GearView snap={snap} />}
       <TutorialOverlay />
       {toast}
       <nav className="tabs">

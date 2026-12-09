@@ -1,3 +1,4 @@
+import { equipDefaults } from './ops/equipment';
 import { createInitialState, dispatchDefaults, m2Defaults, m3Defaults, m4Defaults } from './game';
 import type { GameState } from './types';
 
@@ -25,6 +26,7 @@ export function loadGame(now: number): GameState {
           if (!s.fragments) s.fragments = {};
           if (!s.dispatches) Object.assign(s, dispatchDefaults());
           if (s.resources.medkit === undefined) s.resources.medkit = 6;
+          if (!s.armory) equipDefaults(s as GameState);
           return s as GameState;
         }
       }

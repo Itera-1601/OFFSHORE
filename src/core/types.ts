@@ -106,6 +106,10 @@ export interface GameState {
   raidsSurvived: number;
   // M5
   fragments: Record<string, number>; // T5 設計図の断片
+  /** 倉庫にある個人装備の数（付けていない分） */
+  armory: Record<string, number>;
+  /** 図鑑：一度でも手に入れた装備 */
+  codex: string[];
   // 派遣
   dispatches: Dispatch[];
   dispatchSeq: number;

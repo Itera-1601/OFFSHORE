@@ -14,6 +14,7 @@ export interface Merc {
   fromPrisoner: boolean;
   desertRisk: number; // 1 に達すると脱走
   exp?: number; // 任務の経験（10ごとに戦闘力 +1）
+  gear?: import('./ops/equipment').Gear; // 個人装備
 }
 
 export const DEPT_NAME: Record<Dept, string> = {
