@@ -102,6 +102,7 @@ export function GearView({ snap }: { snap: Snapshot }) {
                           <b>{mode === 'codex' && !known ? '？？？' : i.name}</b>
                           <span className="stars">{i.rare ? 'レア ' : ''}{stars(i.tier)}</span>
                         </div>
+                        <small className="good">{kindOf(i)}</small>
                         <small>
                           {mode === 'craft' ? `在庫 ${count}・工廠Lv${craftLevel(i)}` : known ? `${i.year}・${i.origin}` : '手に入れると載る'}
                         </small>
@@ -162,7 +163,7 @@ function EquipPanel({ game, mercId }: { game: GameState; mercId: number }) {
             <div className="dev">
               {options.map((i) => (
                 <button key={i.id} type="button" className="small" onClick={() => store.equipItem(m.id, slot, i.id)}>
-                  {i.name}{i.slot === 'weapon' && i.type === apt ? '★' : ''}（{game.armory[i.id]}）
+                  {i.name}{i.slot === 'weapon' ? `［${GUNS[i.type].short}］` : ''}{i.slot === 'weapon' && i.type === apt ? '★' : ''}（{game.armory[i.id]}）
                 </button>
               ))}
               {cur && slot !== 'weapon' && (
@@ -191,7 +192,7 @@ function ItemPanel({ game, item, mode }: { game: GameState; item: ItemDef; mode:
   return (
     <>
       <h1>{item.name}</h1>
-      <p className="kv">{SLOT_NAME[item.slot]}・{stars(item.tier)}{item.rare ? '・レア' : ''}・倉庫 {game.armory[item.id] ?? 0}</p>
+      <p className="kv">{kindOf(item)}・{stars(item.tier)}{item.rare ? '・レア' : ''}・倉庫 {game.armory[item.id] ?? 0}</p>
       <p className="desc">{itemStats(item)}</p>
       {mode === 'craft' && (
         <>
@@ -209,4 +210,10 @@ function ItemPanel({ game, item, mode }: { game: GameState; item: ItemDef; mode:
       )}
     </>
   );
+}
+
+/** 種類の表示（武器は銃の種類と立ち位置） */
+function kindOf(i: ItemDef): string {
+  if (i.slot === 'weapon') return `${GUNS[i.type].name}（${ROLE_OF[i.type]}）`;
+  return SLOT_NAME[i.slot];
 }

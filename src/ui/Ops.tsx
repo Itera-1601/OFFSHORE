@@ -3,10 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import { busyMercs, levelOf } from '../core/game';
 import { TRUST_NAME, trustTier } from '../core/people';
 import { GUNS, ROLE_OF, aptOf, soldierOf, type GunId } from '../core/ops/gear';
-import { ITEM, armorOf, attachOf, magSpecOf, packOf, weaponOf } from '../core/ops/equipment';
+import { ITEM, SLOT_NAME, armorOf, attachOf, magSpecOf, packOf, weaponOf } from '../core/ops/equipment';
 import {
   AREAS, AREA_NAME, AREA_W, FIRE_MODE, FIRE_MODES, MEDKIT_WEIGHT, OBJECTIVE_DESC, OBJECTIVE_NAME, STATE_NAME, WORLD_H, WORLD_W,
-  PISTOL_WEIGHT, candidates, gunOf, loadBlocker, loadRounds, loadWeight, squadAmmo, squadPistol, squadTaken, switchBlocker, healBlocker, hideBlocker, objectiveOf, rescueBlocker, type Fighter, type Sortie,
+  PISTOL_WEIGHT, candidates, gunOf, loadBlocker, loadRounds, loadWeight, pistolRoundsLeft, roundsLeft, switchBlocker, healBlocker, hideBlocker, objectiveOf, rescueBlocker, type Fighter, type Sortie,
 } from '../core/ops/sortie';
 import { store, type Snapshot } from '../store';
 import { resName } from './format';
@@ -259,9 +259,6 @@ function Unit({ f, so, selected }: { f: Fighter; so: Sortie; selected?: boolean 
 
 function Battle({ so, snap }: { so: Sortie; snap: Snapshot }) {
   const ui = snap.ui;
-  const tk = squadTaken(so);
-  const sAmmo = squadAmmo(so);
-  const sPistol = squadPistol(so);
   const [muted, setMutedState] = useState(isMuted());
   const vw = viewWidth();
   const camX = Math.max(0, Math.min(WORLD_W - vw, so.squadX - vw * 0.32));
@@ -273,16 +270,6 @@ function Battle({ so, snap }: { so: Sortie; snap: Snapshot }) {
   const left = so.enemies.filter((e) => e.alive).length;
   const totalHp = so.enemies.reduce((a, e) => a + e.maxHp, 0);
   const enemyPct = totalHp ? so.enemies.reduce((a, e) => a + (e.alive ? e.hp : 0), 0) / totalHp : 0;
-  const ammoPct = tk.ammo ? sAmmo / tk.ammo : 0;
-  // 1秒あたりの弾の減り（撃っている隊員の今の武器から見積もる）
-  const burnOf = (pistol: boolean) => so.allies.filter((a) => (a.state === 'fight' || a.state === 'hide') && (gunOf(a) === 'hg') === pistol)
-    .reduce((acc, a) => {
-      const g = GUNS[gunOf(a)];
-      const firing = so.enemies.some((e) => e.alive && e.awake && Math.abs(e.x - a.x) < 640);
-      return acc + (firing ? g.rof * (gunOf(a) === a.gun ? a.rofMul : 1) * FIRE_MODE[so.fireMode].rof * (a.state === 'hide' ? 0.4 : 1) : 0);
-    }, 0);
-  const burn = burnOf(false);
-  const pburn = burnOf(true);
   const selSwitchWhy = sel ? switchBlocker(so, sel.id) : '隊員を選ぶ';
   return (
     <>
@@ -298,14 +285,6 @@ function Battle({ so, snap }: { so: Sortie; snap: Snapshot }) {
         <div className="gauge" aria-label={`敵の残り体力 ${Math.round(enemyPct * 100)}%（残り${left}人）`}>
           <span className="gl">敵 残り{left}</span>
           <span className="gb"><span style={{ width: `${enemyPct * 100}%`, background: '#ff6b5b' }} /></span>
-        </div>
-        <div className="gauge" aria-label={`弾薬 ${Math.floor(sAmmo)}/${tk.ammo}`}>
-          <span className="gl">弾 {sAmmo}{burn > 0 ? `・${Math.max(0, Math.round(sAmmo / burn))}秒` : ''}</span>
-          <span className="gb"><span style={{ width: `${tk.ammo ? (sAmmo / tk.ammo) * 100 : 0}%`, background: ammoPct < 0.25 ? '#ff6b5b' : '#f2b33d' }} /></span>
-        </div>
-        <div className="gauge small" aria-label={`拳銃弾 ${Math.floor(sPistol)}/${tk.pistol}`}>
-          <span className="gl">拳銃 {sPistol}{pburn > 0 ? `・${Math.round(sPistol / pburn)}秒` : ''}</span>
-          <span className="gb"><span style={{ width: `${tk.pistol ? (sPistol / tk.pistol) * 100 : 0}%`, background: '#cfd9e3' }} /></span>
         </div>
         {[1, 2].map((v) => (
           <button key={v} type="button" className={`btn${ui.speed === v ? ' on' : ''}`} onClick={() => store.setSpeed(v)}>×{v}</button>
@@ -359,7 +338,6 @@ function Battle({ so, snap }: { so: Sortie; snap: Snapshot }) {
               onClick={() => store.soSelect(a.id)} disabled={a.state === 'dead' || a.state === 'out'}>
               <span className="row">
                 <b className="clip"><Rank power={a.power} size={14} />{a.name}</b>
-                <span className="kills">撃破<b>{a.kills}</b></span>
               </span>
               {down ? (
                 <span className="rescue">
@@ -373,18 +351,18 @@ function Battle({ so, snap }: { so: Sortie; snap: Snapshot }) {
                   </span>
                   <span className="row">
                     <span className={a.ammo < 1 && a.gun !== 'hg' ? 'bad' : ''}>
-                      {a.gun === 'hg' ? '拳銃' : GUNS[a.gun].short} {a.ammo}本
+                      {a.gun === 'hg' ? '拳銃' : GUNS[a.gun].short} {a.gun === 'hg' ? pistolRoundsLeft(a) : roundsLeft(a)}<small className="sub">発</small>
                     </span>
-                    {a.gun !== 'hg' && <span className={a.pistol < 1 ? 'bad' : ''}>拳銃 {a.pistol}本</span>}
+                    {a.gun !== 'hg' && <span className={pistolRoundsLeft(a) < 1 ? 'bad' : ''}>拳銃 {pistolRoundsLeft(a)}<small className="sub">発</small></span>}
                   </span>
                   <span className="row">
-                    <span>HP {Math.ceil(a.hp)}</span>
                     <span className={a.medkits < 1 ? 'bad' : 'good'}>キット{a.medkits}</span>
+                    <span className="kills">撃破<b>{a.kills}</b></span>
                     <span className="badges">
-                      {a.state === 'hide' && <i>隠れ</i>}
-                      {a.sidearm && <i>拳銃</i>}
-                      {a.reloadUntil > so.t && <i>装填</i>}
-                      {a.rescueOf && <i>救出</i>}
+                      {a.state === 'hide' && <span className="bdg">隠れ</span>}
+                      {a.sidearm && <span className="bdg">拳銃</span>}
+                      {a.reloadUntil > so.t && <span className="bdg">装填</span>}
+                      {a.rescueOf && <span className="bdg">救出</span>}
                     </span>
                   </span>
                 </>
@@ -430,14 +408,14 @@ function Summary({ snap }: { snap: Snapshot }) {
     <div className="overlay">
       <div className="box" style={{ minWidth: 640 }}>
         <span style={{ fontSize: 22 }} className={s.result === 'success' ? 'good' : s.result === 'fail' ? 'bad' : 'amber'}>{head}　<span style={{ fontSize: 15, color: '#e6edf3' }}>{s.title}</span></span>
-        <span>撃破 <b className="amber">{s.kills}</b>・使った弾薬 {s.ammoUsed}・使った救急キット {s.medkitsUsed}　
+        <span>撃破 <b className="amber">{s.kills}</b>・使った弾薬 {s.ammoUsed}・使った救急キット {s.medkitsUsed}／
           <span className="muted">
             {Object.entries(s.gained).filter(([k]) => k !== 'medkit').map(([k, v]) => `${resName(k as never)} +${v}`).join('・') || ''}
           </span>
         </span>
         <table className="res">
           <thead>
-            <tr><th>隊員</th><th>武器</th><th>撃破</th><th>命中率</th><th>与えた</th><th>受けた</th><th>戦闘力</th></tr>
+            <tr><th>隊員</th><th>武器</th><th>撃破</th><th>命中率</th><th>与えた</th><th>受けた</th><th>使った弾</th><th>キット</th><th>戦闘力</th></tr>
           </thead>
           <tbody>
             {s.members.map((m) => (
@@ -448,6 +426,8 @@ function Summary({ snap }: { snap: Snapshot }) {
                 <td>{Math.round(m.hitRate * 100)}%</td>
                 <td>{m.dmgDealt}</td>
                 <td>{m.dmgTaken}</td>
+                <td>{m.roundsUsed}発</td>
+                <td>{m.kitsUsed}</td>
                 <td>
                   {m.state === 'dead' ? '—' : (
                     <>
@@ -461,7 +441,7 @@ function Summary({ snap }: { snap: Snapshot }) {
             ))}
           </tbody>
         </table>
-        {s.item && <span className="good">戦利品：{ITEM[s.item].name}（{ITEM[s.item].slot === 'weapon' ? '武器' : ITEM[s.item].slot === 'armor' ? '防具' : 'バックパック'}）を手に入れた{ITEM[s.item].rare ? '　レア！' : ''}</span>}
+        {s.item && <span className="good">戦利品：{ITEM[s.item].name}（{SLOT_NAME[ITEM[s.item].slot]}）を手に入れた{ITEM[s.item].rare ? '　レア！' : ''}</span>}
         {s.recruits > 0 && <span className="good">捕虜を1人連れ帰った（人材タブで勧誘中）</span>}
         {s.dead.length > 0 && <span className="bad">戦死：{s.dead.join('・')}</span>}
         <button type="button" className="btn primary big" onClick={() => store.opClose()}>本部へ戻る</button>

@@ -903,6 +903,9 @@ export interface MemberResult {
   hitRate: number;
   dmgDealt: number;
   dmgTaken: number;
+  /** 使った弾（発） */
+  roundsUsed: number;
+  kitsUsed: number;
   state: AllyState;
   powerBefore: number;
   powerAfter: number;
@@ -977,7 +980,9 @@ export function applySortie(prev: GameState, so: Sortie, m: Mission | undefined,
     const pb = before ? soldierOf(before).power : a.power;
     return {
       name: a.name, gun: a.gun, weaponName: a.weaponName, kills: a.kills, hitRate: a.shots ? a.hits / a.shots : 0, dmgDealt: Math.round(a.dmgDealt),
-      dmgTaken: Math.round(a.dmgTaken), state: dead.includes(a.name) ? 'dead' : a.state, powerBefore: pb,
+      dmgTaken: Math.round(a.dmgTaken),
+      roundsUsed: Math.max(0, a.ammoTaken * a.magSize + a.pistolTaken * GUNS.hg.mag - roundsLeft(a) - pistolRoundsLeft(a)),
+      kitsUsed: Math.max(0, a.medkitsTaken - a.medkits), state: dead.includes(a.name) ? 'dead' : a.state, powerBefore: pb,
       powerAfter: after ? soldierOf(after).power : pb, mvp: a.dmgDealt === best && best > 0,
     };
   });
