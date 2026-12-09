@@ -414,16 +414,10 @@ export function toggleHide(so: Sortie, id: number): boolean {
   return true;
 }
 
-/** 使う救急キット：自分のもの、なければ戦えている仲間のもの */
-function kitHolder(so: Sortie, a: Fighter): Fighter | null {
-  if (a.medkits > 0) return a;
-  return so.allies.filter((x) => x !== a && isFighting(x) && x.medkits > 0).sort((x, y) => dist(x, a) - dist(y, a))[0] ?? null;
-}
-
 export function healBlocker(so: Sortie, id: number): string | null {
   const a = so.allies.find((x) => x.id === id);
   if (!a || so.outcome) return '選べない';
-  if (!kitHolder(so, a)) return '救急キットがない';
+  if (a.medkits <= 0) return 'キットがない';
   if (a.state === 'down') return '瀕死の隊員は救出が必要';
   if (a.state !== 'fight' && a.state !== 'hide' && a.state !== 'rescuing' && a.state !== 'carrying') return STATE_NAME[a.state];
   if (a.hp >= a.maxHp) return 'けがをしていない';
@@ -433,9 +427,7 @@ export function healBlocker(so: Sortie, id: number): string | null {
 export function heal(so: Sortie, id: number): boolean {
   if (healBlocker(so, id)) return false;
   const a = so.allies.find((x) => x.id === id)!;
-  const h = kitHolder(so, a)!;
-  h.medkits -= 1;
-  if (h !== a) say(so, h.id, `${a.name}、キットを使え！`);
+  a.medkits -= 1;
   a.hp = Math.min(a.maxHp, a.hp + MEDKIT_HEAL);
   a.lowWarned = a.hp < a.maxHp * 0.35;
   pop(so, a.x, a.y - 20, `+${MEDKIT_HEAL}`);

@@ -5,7 +5,7 @@
   transform: scale(calc(var(--u) / 1.5)); transform-origin: 0 0;
   box-sizing: border-box; padding: 14px 16px;
   display: flex; flex-direction: column; gap: 8px;
-  background: #0b1622; color: #e6edf3; font-size: 13px; line-height: 1.35;
+  background: #0b1622; color: #e6edf3; font-size: 15px; line-height: 1.35;
 }
 .ops button { font-family: inherit; color: inherit; cursor: pointer; }
 .ops button:disabled { cursor: default; opacity: .45; }
@@ -14,7 +14,7 @@
   background: #122233; border: 2px solid #2b4560; flex: 0 0 auto;
 }
 .ops .opbar h1 { margin: 0; font-size: 16px; font-weight: 400; }
-.ops .sub { font-size: 11px; color: #8aa0b5; }
+.ops .sub { font-size: 13px; color: #8aa0b5; }
 .ops .grow { flex: 1; min-width: 0; }
 .ops .box { background: #122233; border: 2px solid #2b4560; padding: 8px 10px; box-sizing: border-box; }
 .ops .muted { color: #8aa0b5; }
@@ -114,7 +114,7 @@
 .ops .log .suggest { border-left: 0; background: #f2b33d; color: #0b1622; padding: 1px 6px; }
 
 /* ───────── 横スクロールの戦闘 ───────── */
-.ops .opbar .stat { font-size: 14px; color: #8aa0b5; white-space: nowrap; }
+.ops .opbar .stat { font-size: 15px; color: #8aa0b5; white-space: nowrap; }
 .ops .opbar .stat b { font-size: 18px; font-weight: 400; color: #e6edf3; }
 .ops .opbar .btn { min-height: 40px; padding: 0 10px; font-size: 15px; }
 .ops .btn.big { min-height: 56px; font-size: 17px; }
@@ -162,13 +162,19 @@
   background: #122233; border: 3px solid #2b4560; text-align: left;
 }
 .ops .mcard2 .row { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; white-space: nowrap; overflow: hidden; }
-.ops .mcard2 b { font-size: 17px; font-weight: 400; }
-.ops .mcard2 small { font-size: 12px; color: #8aa0b5; }
+.ops .mcard2 b { font-size: 19px; font-weight: 400; }
+.ops .mcard2 small { font-size: 15px; color: #8aa0b5; }
+.ops .mcard2 .row > span { font-size: 15px; }
+.ops .mcard2 .kills { color: #8aa0b5; flex: 0 0 auto; font-size: 13px !important; }
+.ops .mcard2 .row > b.clip { min-width: 0; }
+.ops .mcard2 .kills b { color: #f2b33d; margin-left: 2px; }
+.ops .mcard2 .badges { display: flex; gap: 3px; }
+.ops .mcard2 .badges i { font-style: normal; font-size: 13px; padding: 0 4px; background: #f2b33d; color: #0b1622; }
 .ops .mcard2.on { border-color: #f2b33d; background: #2a2414; }
 .ops .mcard2.st-down { border-color: #ff6b5b; background: #3a1414; }
 .ops .mcard2.st-dead { opacity: .4; }
 .ops .mcard2.st-out { opacity: .55; }
-.ops .mcard2 .rescue { font-size: 16px; color: #fff; background: #c0392b; padding: 6px; text-align: center; }
+.ops .mcard2 .rescue { font-size: 18px; color: #fff; background: #c0392b; padding: 6px; text-align: center; }
 .ops .hpbig { display: block; height: 10px; background: #24384d; }
 .ops .hpbig > span { display: block; height: 10px; }
 .ops .acts { width: 220px; display: flex; flex-direction: column; gap: 8px; }
@@ -176,21 +182,21 @@
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   font-size: 20px; background: #f2b33d; color: #0b1622; border: 0;
 }
-.ops .act small { font-size: 11px; color: #3a2a08; }
+.ops .act small { font-size: 14px; color: #3a2a08; }
 .ops .act:disabled { background: #2b4560; color: #8aa0b5; opacity: 1; }
 .ops .act:disabled small { color: #8aa0b5; }
 
 .ops .btn.step { min-width: 48px; min-height: 44px; padding: 0 6px; font-size: 15px; }
 
 .ops .supp { position: absolute; top: -12px; font-size: 9px; color: #ffb36b; white-space: nowrap; }
-.ops table.res { width: 100%; border-collapse: collapse; font-size: 14px; }
-.ops table.res th { font-weight: 400; color: #8aa0b5; font-size: 12px; text-align: left; padding: 2px 6px; border-bottom: 1px solid #2b4560; }
+.ops table.res { width: 100%; border-collapse: collapse; font-size: 16px; }
+.ops table.res th { font-weight: 400; color: #8aa0b5; font-size: 14px; text-align: left; padding: 2px 6px; border-bottom: 1px solid #2b4560; }
 .ops table.res td { padding: 4px 6px; border-bottom: 1px solid #1b2c3c; }
 .ops table.res tr.dead td { color: #5a6672; }
 .ops .mvp { font-size: 10px; background: #f2b33d; color: #0b1622; padding: 0 4px; margin-right: 4px; }
 
-.ops .gauge { display: flex; flex-direction: column; gap: 2px; width: 150px; }
-.ops .gauge .gl { font-size: 11px; color: #cfd9e3; white-space: nowrap; overflow: hidden; }
+.ops .gauge { display: flex; flex-direction: column; gap: 2px; width: 130px; }
+.ops .gauge .gl { font-size: 15px; color: #cfd9e3; white-space: nowrap; overflow: hidden; }
 .ops .gb { display: block; height: 8px; background: #24384d; }
 .ops .gb > span { display: block; height: 8px; }
 .ops .magbar { display: block; height: 4px; background: #24384d; }
@@ -202,7 +208,7 @@
 .ops .clip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .ops .firemode { display: flex; gap: 4px; flex: 0 0 auto; }
-.ops .firemode button { flex: 1; min-height: 40px; font-size: 15px; background: #122233; border: 2px solid #3d5a78; color: #cfd9e3; }
+.ops .firemode button { flex: 1; min-height: 44px; font-size: 18px; background: #122233; border: 2px solid #3d5a78; color: #cfd9e3; }
 .ops .firemode button.on { border-color: #f2b33d; color: #0b1622; background: #f2b33d; }
 .ops .firemode button.on.save { background: #4fd1c5; border-color: #4fd1c5; }
 .ops .firemode button.on.full { background: #ff6b5b; border-color: #ff6b5b; }
@@ -210,8 +216,8 @@
 
 .ops .acts { width: 320px; }
 .ops .actrow { flex: 1; display: flex; gap: 6px; min-height: 0; }
-.ops .actrow .act { flex: 1; font-size: 18px; padding: 0 2px; }
-.ops .gauge.small { width: 120px; }
+.ops .actrow .act { flex: 1; font-size: 22px; padding: 0 2px; }
+.ops .gauge.small { width: 110px; }
 .ops .btn.step { min-width: 44px; padding: 0 4px; font-size: 14px; }
 
-.ops .grouphead { font-size: 12px; color: #8aa0b5; margin-top: 4px; }
+.ops .grouphead { font-size: 14px; color: #8aa0b5; margin-top: 4px; }

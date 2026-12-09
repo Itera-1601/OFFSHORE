@@ -67,15 +67,18 @@ describe('横スクロールの任務', () => {
     expect(so.fireMode).toBe('save');
   });
 
-  it('回復は自分のキット、なければ仲間のキットを使う', () => {
+  it('回復は自分が持っているキットだけを使う', () => {
     const { so } = setup();
     const [a, b] = so.allies;
     a.medkits = 0;
     b.medkits = 1;
     a.hp = 10;
+    expect(heal(so, a.id)).toBe(false);
+    a.medkits = 1;
     expect(heal(so, a.id)).toBe(true);
     expect(a.hp).toBeGreaterThan(10);
-    expect(b.medkits).toBe(0);
+    expect(a.medkits).toBe(0);
+    expect(b.medkits).toBe(1);
   });
 
   it('弾倉が空になると予備でリロードし、主武器の弾倉が尽きると拳銃に持ち替える', () => {
