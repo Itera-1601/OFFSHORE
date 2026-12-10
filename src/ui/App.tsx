@@ -23,7 +23,9 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 /** 上の帯に出す資源（今のゲームで使うものだけ） */
-const SHOWN: (keyof Resources)[] = ['funds', 'steel', 'electronics', 'food', 'ammo', 'medkit'];
+const TOP: (keyof Resources)[] = ['funds', 'fame', 'steel', 'ammo', 'medkit'];
+/** 本部の収支や報告に出す資源 */
+const SHOWN: (keyof Resources)[] = ['funds', 'fame', 'steel', 'electronics', 'food', 'ammo', 'medkit'];
 
 export function App() {
   const snap = useStore((s) => s);
@@ -70,7 +72,7 @@ function TopBar({ game }: { game: GameState }) {
     <header className="topbar">
       <span className="chip date">{dateOf(game.week).label}</span>
       <span className="chip raid">襲撃まで <b>{weeksToRaid(game.week)}</b>週</span>
-      {RESOURCES.filter((r) => SHOWN.includes(r.id)).map((r) => {
+      {RESOURCES.filter((r) => TOP.includes(r.id)).map((r) => {
         const v = game.resources[r.id];
         const full = v >= capOf(game, r.id);
         return (

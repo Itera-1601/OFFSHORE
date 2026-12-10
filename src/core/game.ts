@@ -10,8 +10,9 @@ import {
 } from './missions';
 import {
   DESERT_RISK_PER_HOUR, TRUST_ATK, TRUST_GAIN_PER_HOUR, TRUST_LOSS_HUNGRY_PER_HOUR, canFight, isInjured,
-  isRecruited, makeMerc, trustTier, type Dept, type Merc,
+  hireMerc, isRecruited, makeMerc, trustTier, type Dept, type Merc,
 } from './people';
+import { START_CHARS, START_FAME } from './characters';
 import { WEEK_MS } from './clock';
 import { rng } from './rng';
 import {
@@ -52,7 +53,14 @@ export function createInitialState(now: number): GameState {
     ...dispatchDefaults(),
     week: 0,
     weekReport: null,
+    adjutant: null,
+    scoutResult: null,
   };
+  // 始めの隊員はフリーランスの3人
+  s.mercs = START_CHARS.map((id, i) => hireMerc(i + 1, id));
+  s.mercSeq = s.mercs.length;
+  s.adjutant = s.mercs[0].id;
+  s.resources.fame = START_FAME;
   s.missions = [tutorialMission(now)];
   s.missionSeq = 1;
   equipDefaults(s);

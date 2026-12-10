@@ -24,7 +24,7 @@ describe('生産', () => {
 
   it('食料は傭兵の人数ぶん減り、0未満にならない', () => {
     const s = createInitialState(T0);
-    expect(rates(s).perHour.food).toBe(40 - 12);
+    expect(rates(s).perHour.food).toBe(40 - 2 * s.mercs.length);
     s.resources.food = 0;
     s.platforms = s.platforms.filter((p) => p.facility?.type !== 'farm');
     expect(tick(s, T0 + HOUR).resources.food).toBe(0);

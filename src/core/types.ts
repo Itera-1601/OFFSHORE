@@ -5,7 +5,7 @@ import type { Mission } from './missions';
 import type { Merc } from './people';
 import type { Dispatch, ReportEntry } from './game';
 
-export type ResourceId = 'funds' | 'fuel' | 'steel' | 'electronics' | 'food' | 'ammo' | 'medkit' | 'rare';
+export type ResourceId = 'funds' | 'fuel' | 'steel' | 'electronics' | 'food' | 'ammo' | 'medkit' | 'fame' | 'rare';
 export type Resources = Record<ResourceId, number>;
 
 export interface ResourceDef {
@@ -125,8 +125,13 @@ export interface GameState {
   /** 1週休んでいる間だけ付く、生産と修理の倍率 */
   boost?: number;
   repairBoost?: number;
+  // 隊員とスカウト
+  /** 副官（隊員の id） */
+  adjutant: number | null;
+  /** スカウトで被ったとき、選ぶまで置いておく */
+  scoutResult: { charId: string; dupOf: number } | null;
 }
 
 export const emptyResources = (): Resources => ({
-  funds: 0, fuel: 0, steel: 0, electronics: 0, food: 0, ammo: 0, medkit: 0, rare: 0,
+  funds: 0, fuel: 0, steel: 0, electronics: 0, food: 0, ammo: 0, medkit: 0, fame: 0, rare: 0,
 });

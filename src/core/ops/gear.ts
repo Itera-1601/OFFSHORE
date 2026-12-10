@@ -1,3 +1,4 @@
+import { BASE_POWER, CHAR, ENHANCE_POWER, rarityOf } from '../characters';
 import { trustTier, type Merc } from '../people';
 
 /** 歩兵の武器の種類 */
@@ -132,6 +133,11 @@ export interface SoldierStats {
 
 /** 傭兵の戦闘力と特性（戦闘の適性と番号から決まる） */
 export function soldierOf(m: Merc): SoldierStats {
+  if (m.charId && CHAR[m.charId]) {
+    const ch = CHAR[m.charId];
+    const power = Math.round(BASE_POWER[rarityOf(m.charId)] + Math.min(8, m.trust / 12) + growthOf(m) + (m.enhance ?? 0) * ENHANCE_POWER);
+    return { power, traits: [...ch.traits] };
+  }
   const h = hash(m.id + 7);
   // 戦闘の適性で大きく差がつく（新人 25 前後〜ベテラン 80 前後）
   const power = Math.round(12 + m.apt.combat * 13 + (h % 13) - 6 + Math.min(8, m.trust / 12) + growthOf(m));
@@ -145,6 +151,7 @@ export function soldierOf(m: Merc): SoldierStats {
 
 /** 得意な武器の種類（傭兵ごとにずっと同じ） */
 export function aptOf(m: Merc): GunId {
+  if (m.charId && CHAR[m.charId]) return CHAR[m.charId].gun;
   return APT_ORDER[hash(m.id + 11) % APT_ORDER.length];
 }
 

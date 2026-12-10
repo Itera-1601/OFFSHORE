@@ -85,7 +85,7 @@ describe('派遣', () => {
     expect(s.resources.ammo).toBeLessThan(ammo);
     expect(busyUnits(s).has(4)).toBe(true);
     expect(s.missions.find((x) => x.id === m.id)).toBeUndefined();
-    expect(crewFor(s, 6, T0 + 1000).length).toBe(4);
+    expect(crewFor(s, 6, T0 + 1000).length).toBe(s.mercs.length - 2);
     expect(sortieBlocker(s, s.missions[0], [{ uid: 4, loadout: {} }], T0 + 1000)).toContain('派遣中');
     // 2枠目はない（ヘリポートなし）
     expect(dispatchBlocker(s, s.missions[0], [{ uid: 6, loadout: fullLoadout('za23') }], T0 + 1000)).toContain('派遣は同時に');

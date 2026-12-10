@@ -55,7 +55,7 @@ describe('横スクロールの任務', () => {
   it('部隊は自動で進み、敵を倒していく', () => {
     const { so } = setup(3);
     runSortie(so, 900, (o) => o.allies.forEach((x) => x.state === 'down' && rescue(o, x.id)));
-    expect(so.kills).toBeGreaterThan(20);
+    expect(so.kills).toBeGreaterThan(12);
   });
 
   it('隠れる・持ち替え・射撃方針', () => {
@@ -134,11 +134,13 @@ describe('横スクロールの任務', () => {
     expect(rankOf(80).rank).toBe('S');
   });
 
-  it('戦闘力は戦闘の適性で上がる', () => {
+  it('戦闘力はレア度と強化で上がる', () => {
     const s = createInitialState(Date.now());
-    const hi = { ...s.mercs[0], apt: { ...s.mercs[0].apt, combat: 5 } };
-    const lo = { ...s.mercs[0], apt: { ...s.mercs[0].apt, combat: 1 } };
-    expect(soldierOf(hi).power).toBeGreaterThan(soldierOf(lo).power);
+    const free = s.mercs[0];
+    const delta = { ...free, charId: 'reynolds' };
+    expect(soldierOf(delta).power - soldierOf(free).power).toBe(70 - 40);
+    expect(soldierOf({ ...free, enhance: 2 }).power - soldierOf(free).power).toBe(6);
+    expect(soldierOf(delta).traits).toEqual(['quick', 'leader']);
   });
 });
 
@@ -195,20 +197,19 @@ describe('個人装備', () => {
   });
 
   it('得意な武器を持つと命中と威力が上がる', () => {
+    // 同じ銃（AK-47）を、得意がアサルトライフルの子とそうでない子に持たせて比べる
     const base = createInitialState(Date.now());
-    const m = base.mercs[0];
-    const apt = aptOf(m);
-    const other = apt === 'ar' ? 'sg' : 'ar';
-    const ids: Record<string, string> = { ar: 'ak47', sg: 'm870', smg: 'uzi', mg: 'm60', sr: 'mosin', dmr: 'm14', gl: 'm79' };
-    const run = (type: string) => {
+    const arMerc = base.mercs.find((x) => aptOf(x) === 'ar')!;
+    const other = base.mercs.find((x) => aptOf(x) !== 'ar')!;
+    const run = (mid: number) => {
       let g = structuredClone(base);
-      addItem(g, ids[type], 1);
-      g = (equip(g, m.id, 'weapon', ids[type]) as { state: typeof g }).state;
-      const so = createSortie(g, mission(1), [{ mercId: m.id, load: { ammo: 3, pistol: 0, medkits: 0 } }]);
+      addItem(g, 'ak47', 1);
+      g = (equip(g, mid, 'weapon', 'ak47') as { state: typeof g }).state;
+      const so = createSortie(g, mission(1), [{ mercId: mid, load: { ammo: 3, pistol: 0, medkits: 0 } }]);
       return so.allies[0];
     };
-    const a = run(apt);
-    const b = run(other);
+    const a = run(arMerc.id);
+    const b = run(other.id);
     expect(a.apt).toBe(true);
     expect(b.apt).toBe(false);
     expect(a.dmgMul).toBeGreaterThan(b.dmgMul);

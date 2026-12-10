@@ -1,7 +1,8 @@
 import { REST_FATIGUE, REST_PROD_MUL, REST_REPAIR_MUL, SALARY_PER_MERC, WEEK_MS, dateOf, weeksToRaid } from './clock';
 import { tick } from './game';
 import { fatigueOf } from './ops/fatigue';
-import { isRecruited } from './people';
+import { CHAR, SALARY, rarityOf } from './characters';
+import { isRecruited, type Merc } from './people';
 import { RESOURCE_IDS, type GameState, type Resources } from './types';
 
 export interface WeekReport {
@@ -17,7 +18,9 @@ export interface WeekReport {
 }
 
 /** 給料の合計（1週） */
-export const salaryOf = (s: GameState) => s.mercs.filter((m) => isRecruited(m, s.lastTick)).length * SALARY_PER_MERC;
+export const salaryOfMerc = (m: Merc) => (m.charId && CHAR[m.charId] ? SALARY[rarityOf(m.charId)] : SALARY_PER_MERC);
+export const salaryOf = (s: GameState) =>
+  s.mercs.filter((m) => isRecruited(m, s.lastTick)).reduce((a, m) => a + salaryOfMerc(m), 0);
 
 /**
  * 1週を終える。任務から帰ったとき（base はその任務に出る前の資源）か、「1週休む」で呼ぶ。

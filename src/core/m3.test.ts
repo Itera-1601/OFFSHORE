@@ -23,11 +23,11 @@ function withMission(s: GameState, m: Partial<Mission>): [GameState, Mission] {
 }
 
 describe('傭兵と部署', () => {
-  it('最初の傭兵は6人で、全員が戦闘班', () => {
+  it('最初の隊員は4人で、全員が戦闘班', () => {
     const s = createInitialState(T0);
-    expect(s.mercs.length).toBe(6);
+    expect(s.mercs.length).toBe(4);
     expect(s.mercs.every((m) => m.dept === 'combat')).toBe(true);
-    expect(crewFor(s, 6, T0).length).toBe(6);
+    expect(crewFor(s, 6, T0).length).toBe(4);
   });
 
   it('研究開発班の定員は研究棟のレベルで決まる', () => {
@@ -76,6 +76,7 @@ describe('鹵獲と捕虜', () => {
   it('兵舎が満員だと捕虜を取れない', () => {
     let [s, m] = withMission(createInitialState(T0), { kind: 'capture' });
     s.platforms = s.platforms.filter((p) => p.facility?.type !== 'barracks'); // 定員6
+    while (s.mercs.length < 6) s.mercs.push({ ...s.mercs[0], id: 100 + s.mercs.length });
     const res = applyBattle(s, m.id, report({ enemiesDestroyed: ['rifle_t1'] }), [], T0);
     expect(res.summary.prisoners.length).toBe(0);
   });

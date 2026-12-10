@@ -2,6 +2,7 @@ import weaponData from '../../data/weapons.json';
 import type { GameState, Resources } from '../types';
 import type { Merc } from '../people';
 import { levelOf } from '../game';
+import { CHAR } from '../characters';
 import { GUNS, type GunId } from './gear';
 
 /**
@@ -265,13 +266,16 @@ export function returnGear(s: GameState, m: Merc) {
 // ───────── 最初の装備と、古いセーブの引き継ぎ ─────────
 
 const START_WEAPONS = ['ak47', 'm60', 'mosin', 'm870', 'uzi', 'ak47'];
+/** キャラが最初に持ってくる銃（得意な種類の★1） */
+export const START_GUN: Record<GunId, string> = { hg: 'm1911', smg: 'uzi', sg: 'm870', ar: 'ak47', dmr: 'm14', mg: 'm60', gl: 'm79', sr: 'mosin' };
 
 export function equipDefaults(s: GameState) {
   s.armory = s.armory ?? {};
   s.codex = s.codex ?? [];
   s.mercs.forEach((m, i) => {
     if (m.gear?.weapon) return;
-    m.gear = { weapon: START_WEAPONS[i % START_WEAPONS.length], armor: i < 4 ? 'soft_vest' : undefined, pack: 'pack_m' };
+    const gun = m.charId && CHAR[m.charId] ? START_GUN[CHAR[m.charId].gun] : START_WEAPONS[i % START_WEAPONS.length];
+    m.gear = { weapon: gun, armor: i < 4 ? 'soft_vest' : undefined, pack: 'pack_m' };
     for (const id of Object.values(m.gear)) if (id && !s.codex.includes(id)) s.codex.push(id);
   });
   addItem(s, 'pack_s', 2);

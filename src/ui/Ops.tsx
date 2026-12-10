@@ -62,7 +62,7 @@ function Prep({ snap }: { snap: Snapshot }) {
       </div>
       <div style={{ flex: 1, display: 'flex', gap: 10, minHeight: 0 }}>
         <div className="box" style={{ width: 230, display: 'flex', flexDirection: 'column', gap: 4, overflowY: 'auto' }}>
-          {cands.length === 0 && <span className="muted">けがや勧誘中で、出せる傭兵がいない。</span>}
+          {cands.length === 0 && <span className="muted">けがや疲れで、出せる隊員がいない。</span>}
           <span className="sub">出せる {cands.length}人／全員 {game.mercs.length}人</span>
           {groups.map((g) => (
             <div key={g.t} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>

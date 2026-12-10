@@ -22,10 +22,20 @@ describe('セーブの移行', () => {
     localStorage.setItem('offshore-save-v1', JSON.stringify(m1));
     const s = loadGame(T0);
     expect(s.week).toBe(0);
-    expect(s.mercs.length).toBe(6);
+    expect(s.mercs.length).toBe(4);
     expect(s.platforms[0].facility!.level).toBe(1);
     expect(s.resources.funds).toBe(2000);
     expect(s.notices[0].text).toContain('最初から');
+  });
+
+  it('暦はあるが、スカウトより前の隊員（キャラでない）のセーブも最初から', () => {
+    const g = createInitialState(T0);
+    g.week = 3;
+    delete g.mercs[0].charId;
+    saveGame(g);
+    const s = loadGame(T0);
+    expect(s.week).toBe(0);
+    expect(s.mercs.every((m) => m.charId)).toBe(true);
   });
 
   it('暦のあとのセーブはそのまま読める', () => {

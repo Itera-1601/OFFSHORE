@@ -1,3 +1,4 @@
+import { CHAR, UNIT, rarityOf } from './characters';
 import { rng } from './rng';
 
 export type Dept = 'combat' | 'research' | 'engineering' | 'intel' | 'none';
@@ -17,6 +18,28 @@ export interface Merc {
   fatigue?: number; // 疲労（0〜100）。fatigueAt の時点の値
   fatigueAt?: number;
   gear?: import('./ops/equipment').Gear; // 個人装備
+  /** どのキャラか（characters.ts）。スカウトで来た隊員はみな持つ */
+  charId?: string;
+  /** 強化の回数（被りを素材にした回数。0〜5） */
+  enhance?: number;
+}
+
+/** スカウトで来たキャラを隊員にする */
+export function hireMerc(id: number, charId: string): Merc {
+  const ch = CHAR[charId];
+  return {
+    id,
+    name: ch.name,
+    apt: { combat: rarityOf(charId) + 1, ...ch.apt },
+    trust: 40,
+    dept: 'combat',
+    injuredUntil: 0,
+    recruitUntil: 0,
+    fromPrisoner: false,
+    desertRisk: 0,
+    charId,
+    enhance: 0,
+  };
 }
 
 export const DEPT_NAME: Record<Dept, string> = {
@@ -123,7 +146,13 @@ const KANJI_TO_KANA: Record<string, string> = Object.fromEntries(
 /** 名前から頭文字（J・ミラー の J・）を外す */
 const baseName = (n: string) => n.replace(/^[A-Z]・/, '');
 /** 出身の国（分からなければ空） */
-export const originOf = (m: Merc) => NAME_ORIGIN[baseName(m.name)] ?? '';
+export const originOf = (m: Merc) => {
+  if (m.charId && CHAR[m.charId]) {
+    const c = UNIT[CHAR[m.charId].unit].country;
+    return c === '各国' ? '' : c;
+  }
+  return NAME_ORIGIN[baseName(m.name)] ?? '';
+};
 
 export function makeMerc(id: number, seed: number, prisoner: boolean, now: number, taken: string[] = []): Merc {
   const r = rng(seed);

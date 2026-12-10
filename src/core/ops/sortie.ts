@@ -1,5 +1,6 @@
 import { rng, type Rng } from '../rng';
-import { makeMerc, trustTier, type Merc } from '../people';
+import { FAME_PER_STAR } from '../characters';
+import { trustTier, type Merc } from '../people';
 import type { Mission } from '../missions';
 import type { GameState, Resources } from '../types';
 import { APT_BONUS, GUNS, aptOf, bandOf, battleStats, soldierOf, type GunId, type TraitId } from './gear';
@@ -980,6 +981,7 @@ export function applySortie(prev: GameState, so: Sortie, m: Mission | undefined,
   add('steel', so.kills * 2);
   if (result === 'success' && m) {
     for (const [k, v] of Object.entries(m.rewards)) add(k as keyof Resources, v as number);
+    add('fame', so.stars * FAME_PER_STAR);
     // 依頼主からの差し入れ（救急キット）
     if (r.next() < 0.5) add('medkit', 1 + (r.next() < 0.3 + so.stars * 0.1 ? 1 : 0));
     s.missions = s.missions.filter((x) => x.id !== m.id);
@@ -1017,12 +1019,9 @@ export function applySortie(prev: GameState, so: Sortie, m: Mission | undefined,
     item = rewardItem(so.stars, r.next(), (a) => r.pick(a));
     if (item) addItem(s, item, 1);
   }
-  let recruits = 0;
-  if (result === 'success' && r.next() < 0.5 && s.mercs.length < capacity) {
-    s.mercSeq += 1;
-    s.mercs.push(makeMerc(s.mercSeq, so.seed + 31, true, now, s.mercs.map((x) => x.name)));
-    recruits = 1;
-  }
+  // 捕虜を勧誘して仲間にする仕組みはやめた（人はスカウトで増える）
+  const recruits = 0;
+  void capacity;
   const best = Math.max(...so.allies.map((a) => a.dmgDealt));
   const members: MemberResult[] = so.allies.map((a) => {
     const before = prev.mercs.find((x) => x.id === a.mercId);

@@ -4,6 +4,7 @@ import {
 } from './core/battle';
 import { createDefense, defenseSetup } from './core/defense';
 import { closeWeekReport, endWeek } from './core/calendar';
+import { resolveScout, scout, setAdjutant, type ScoutOutcome } from './core/scout';
 import {
   MIN_SORTIE_HP, applyBattle, applyDefense, assignDept, buildDefense, busyUnits, crewAtkMult, crewFor, markReportsRead,
   raidDue, setAnalysisTarget, startDispatch, upgradeDefense, createInitialState, fastForward, levelOf, resolveRecon, sortieBlocker,
@@ -160,6 +161,31 @@ class Store {
   /** ゲームの中の今の時刻 */
   private clock() {
     return this.snap.game.lastTick;
+  }
+
+  // ---------- スカウト ----------
+  /** 1人スカウトする。来た結果を返す（できなければ null） */
+  scout(): ScoutOutcome | null {
+    const r = scout(this.snap.game, Math.random(), Math.random());
+    if (!r.ok) {
+      this.toast(r.reason, true);
+      return null;
+    }
+    this.setGame(r.state);
+    this.save();
+    return r.outcome;
+  }
+
+  resolveScout(choice: 'enhance' | 'hire') {
+    this.setGame(resolveScout(this.snap.game, choice));
+    this.save();
+  }
+
+  setAdjutant(mercId: number) {
+    this.setGame(setAdjutant(this.snap.game, mercId));
+    this.save();
+    const m = this.snap.game.mercs.find((x) => x.id === mercId);
+    if (m) this.toast(`${m.name}を副官にした`);
   }
 
   /** 1週休む */

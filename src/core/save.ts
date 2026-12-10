@@ -57,7 +57,8 @@ export function loadGame(now: number): GameState {
           }
           // 新しい武器の種類とアタッチメントを追加したので、試せる分を倉庫に入れる
           // 名前がかぶっている傭兵を見分けられるようにする
-          if (Array.isArray(s.mercs)) dedupeNames(s.mercs as Merc[]);
+          // （スカウトで来たキャラは2人目も同じ名前のままにする）
+          if (Array.isArray(s.mercs)) dedupeNames((s.mercs as Merc[]).filter((m) => !m.charId));
           if (s.econ < 4) {
             s.econ = 4;
             for (const id of ['m14', 'm79', 'reddot', 'bipod']) if (!s.codex.includes(id)) addItem(s as GameState, id, 1);
@@ -68,9 +69,11 @@ export function loadGame(now: number): GameState {
             s.resources.medkit = Math.max(s.resources.medkit ?? 0, 10);
           }
           // 暦（任務1回＝1週）に切り替える前のセーブは引き継がない。最初から始める
-          if (typeof s.week !== 'number') {
+          // スカウトの仕組み（固有のキャラ）に切り替える前のセーブも同じく最初から
+          const oldMercs = Array.isArray(s.mercs) && (s.mercs as Merc[]).some((m) => !m.charId);
+          if (typeof s.week !== 'number' || oldMercs) {
             const fresh = createInitialState(now);
-            fresh.notices = [{ id: 1, at: now, text: '新しい暦の仕組みに切り替えたため、最初から始めます' }];
+            fresh.notices = [{ id: 1, at: now, text: '新しい仕組み（暦とスカウト）に切り替えたため、最初から始めます' }];
             fresh.noticeSeq = 1;
             resetNotice = true;
             return fresh;
