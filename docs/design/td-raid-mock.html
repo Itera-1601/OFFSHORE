@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280">
+<title>OFFSHORE TD版 襲撃（持ち場を分ける）のモック</title>
+<style>
+@font-face { font-family: 'DotGothic16'; src: url('../../src/assets/fonts/DotGothic16.woff2') format('woff2'); }
+:root { --bg:#0b1e2d; --panel:#102638; --line:#1f3a4f; --chip:#132c40; --text:#f2eee4; --muted:#a9b8c4; --accent:#e8a04a; --bad:#e2553f; --good:#7fd08a; --teal:#4fd1c5; --sea:#0e3550; --sea2:#124566; --deck:#5b4a3a; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #000; font-family: 'DotGothic16', monospace; color: var(--text); }
+.screen { width: 1280px; height: 720px; background: var(--bg); position: relative; overflow: hidden; display: flex; flex-direction: column; margin-bottom: 24px; }
+.cap { color: #888; font-size: 14px; padding: 8px 4px; }
+/* 上の帯 */
+.top { height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 2px solid var(--line); }
+.chip { background: var(--chip); padding: 5px 10px; font-size: 16px; white-space: nowrap; }
+.date { background: #1d3a52; color: var(--accent); }
+.raidc { background: #6b1d16; color: #fff; }
+.hp { display: flex; align-items: center; gap: 6px; }
+.bar { width: 120px; height: 10px; background: #2a3b48; position: relative; }
+.bar b { position: absolute; left: 0; top: 0; bottom: 0; background: var(--good); }
+.sp { flex: 1; }
+.btn { background: #1d3a52; border: 2px solid #2f5a7a; color: var(--text); padding: 4px 12px; font-size: 16px; font-family: inherit; }
+.btn.on { background: var(--accent); color: #1a1208; border-color: #ffd08a; }
+/* 持ち場の切り替え */
+.posts { height: 64px; display: flex; gap: 6px; padding: 8px 12px; border-bottom: 2px solid var(--line); }
+.post { flex: 1; background: var(--panel); border: 2px solid var(--line); padding: 4px 10px; display: flex; flex-direction: column; justify-content: center; gap: 4px; position: relative; }
+.post.cur { border-color: var(--accent); background: #1b3346; }
+.post .nm { font-size: 16px; display: flex; gap: 8px; align-items: center; }
+.post .st { font-size: 13px; color: var(--muted); display: flex; gap: 10px; }
+.post.warn { border-color: var(--bad); }
+.post .alert { position: absolute; right: 8px; top: 6px; background: var(--bad); color: #fff; font-size: 12px; padding: 1px 6px; }
+.dot { width: 9px; height: 9px; display: inline-block; }
+/* 本体 */
+.main { flex: 1; display: flex; min-height: 0; }
+.field { flex: 1; position: relative; overflow: hidden; background: linear-gradient(180deg, var(--sea2) 0%, var(--sea) 100%); }
+.field .wave { position: absolute; height: 2px; background: #2b6a8f; opacity: .6; }
+.deck { position: absolute; left: 0; right: 0; bottom: 0; height: 170px; background: var(--deck); border-top: 6px solid #7a6450; }
+.deck .grid { position: absolute; inset: 0; background-image: linear-gradient(90deg, rgba(0,0,0,.18) 2px, transparent 2px); background-size: 48px 100%; }
+.wall { position: absolute; bottom: 170px; height: 18px; background: #8a8f96; border: 2px solid #b8bec6; }
+.tower { position: absolute; width: 52px; height: 52px; background: #3c4a56; border: 3px solid #9fb0bf; display: flex; align-items: center; justify-content: center; font-size: 12px; text-align: center; line-height: 1.1; }
+.tower small { position: absolute; bottom: -18px; left: 50%; transform: translateX(-50%); font-size: 12px; color: var(--muted); white-space: nowrap; }
+.tower .hpb { position: absolute; top: -9px; left: 0; right: 0; height: 5px; background: #2a3b48; }
+.tower .hpb b { position: absolute; left: 0; top: 0; bottom: 0; background: var(--good); }
+.sol { position: absolute; width: 22px; height: 22px; background: var(--teal); border: 2px solid #c9fff8; }
+.sol.dying { background: var(--bad); border-color: #ffc3b8; animation: blink 1s steps(2) infinite; }
+.sol.ghost { background: transparent; border: 2px dashed var(--accent); }
+@keyframes blink { 50% { opacity: .35; } }
+.foe { position: absolute; }
+.boat { width: 34px; height: 14px; background: #c9c2b0; border: 2px solid #5a5040; }
+.landing { width: 40px; height: 18px; background: #6e7a5a; border: 2px solid #3a4230; }
+.shot { position: absolute; height: 2px; background: #ffe08a; transform-origin: left center; }
+.edge { position: absolute; top: 0; bottom: 0; width: 34px; display: flex; align-items: center; justify-content: center; font-size: 26px; color: rgba(255,255,255,.55); background: rgba(0,0,0,.18); }
+.edge.l { left: 0; } .edge.r { right: 0; }
+.label { position: absolute; left: 50px; top: 12px; font-size: 18px; color: var(--accent); background: rgba(0,0,0,.35); padding: 3px 10px; }
+.pause { position: absolute; inset: 0; background: rgba(5,15,25,.45); display: flex; align-items: flex-start; justify-content: center; padding-top: 56px; font-size: 26px; color: var(--accent); letter-spacing: 4px; pointer-events: none; }
+.arrow { position: absolute; height: 0; border-top: 3px dashed var(--accent); }
+.tip { position: absolute; background: #2a1f10; border: 2px solid var(--accent); color: #ffe2b8; font-size: 14px; padding: 4px 8px; white-space: nowrap; }
+/* 右：報告 */
+.side { width: 330px; background: var(--panel); border-left: 2px solid var(--line); display: flex; flex-direction: column; }
+.side h3 { font-size: 16px; font-weight: normal; padding: 8px 12px; border-bottom: 2px solid var(--line); color: var(--muted); }
+.log { flex: 1; overflow: hidden; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
+.msg { background: var(--chip); padding: 6px 8px; font-size: 14px; line-height: 1.4; border-left: 4px solid var(--muted); cursor: pointer; }
+.msg .h { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+.msg .tag { padding: 0 5px; color: #0b1e2d; }
+.msg.see { border-left-color: #8fb7ff; } .msg.see .tag { background: #8fb7ff; }
+.msg.brk { border-left-color: var(--bad); } .msg.brk .tag { background: var(--bad); color: #fff; }
+.msg.ammo { border-left-color: var(--accent); } .msg.ammo .tag { background: var(--accent); }
+.msg.dying { border-left-color: #ff7fb0; } .msg.dying .tag { background: #ff7fb0; }
+.msg.hl { outline: 2px solid var(--accent); }
+.msg.cmd { border-left-color: var(--good); background: #12301f; }
+.msg.cmd .tag { background: var(--good); }
+/* 下：兵士と指示 */
+.bottom { height: 128px; border-top: 2px solid var(--line); display: flex; }
+.squad { flex: 1; display: flex; gap: 6px; padding: 8px 12px; align-items: stretch; }
+.card { width: 150px; background: var(--panel); border: 2px solid var(--line); padding: 6px 8px; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+.card.sel { border-color: var(--accent); background: #2a2414; }
+.card.bad { border-color: var(--bad); }
+.card .n { font-size: 15px; }
+.mini { display: flex; align-items: center; gap: 4px; color: var(--muted); }
+.mini .bar { width: 80px; height: 7px; }
+.cmds { width: 330px; border-left: 2px solid var(--line); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.cmds .row { display: flex; gap: 6px; }
+.cbtn { flex: 1; background: #1d3a52; border: 2px solid #2f5a7a; padding: 6px 4px; font-size: 15px; text-align: center; }
+.cbtn.on { background: var(--accent); color: #1a1208; border-color: #ffd08a; }
+.cbtn.off { opacity: .4; }
+.note { font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+
+<div class="cap">場面1：中央の持ち場を見ている。右翼で防衛線が破られそう（上の帯の右翼が赤く光り、右の報告に流れる）</div>
+<div class="screen">
+  <div class="top">
+    <span class="chip date">12日目</span>
+    <span class="chip raidc">襲撃中 1:24 / 2:30</span>
+    <span class="chip hp">本部 <span class="bar"><b style="width:82%"></b></span></span>
+    <span class="chip">資金 $3,420</span>
+    <span class="sp"></span>
+    <span class="chip">指示が届くまで 約3秒</span>
+    <button class="btn">⏸ 一時停止 [Space]</button>
+    <button class="btn">×2</button>
+  </div>
+  <div class="posts">
+    <div class="post">
+      <div class="nm"><span class="dot" style="background:var(--good)"></span>左翼</div>
+      <div class="st"><span>兵士 3</span><span>敵 2</span><span>防壁 95%</span></div>
+    </div>
+    <div class="post cur">
+      <div class="nm"><span class="dot" style="background:var(--accent)"></span>中央（見ている）</div>
+      <div class="st"><span>兵士 4</span><span>敵 6</span><span>防壁 70%</span></div>
+    </div>
+    <div class="post warn">
+      <span class="alert">破られそう</span>
+      <div class="nm"><span class="dot" style="background:var(--bad)"></span>右翼</div>
+      <div class="st"><span>兵士 2</span><span>敵 9</span><span>防壁 22%</span></div>
+    </div>
+  </div>
+  <div class="main">
+    <div class="field">
+      <div class="wave" style="left:80px;top:60px;width:120px"></div>
+      <div class="wave" style="left:420px;top:110px;width:90px"></div>
+      <div class="wave" style="left:690px;top:40px;width:140px"></div>
+      <div class="wave" style="left:250px;top:190px;width:100px"></div>
+      <div class="label">中央</div>
+      <div class="edge l">◀<br></div>
+      <div class="edge r">▶</div>
+      <!-- 敵 -->
+      <div class="foe boat" style="left:200px;top:70px"></div>
+      <div class="foe boat" style="left:330px;top:120px"></div>
+      <div class="foe boat" style="left:520px;top:60px"></div>
+      <div class="foe boat" style="left:610px;top:150px"></div>
+      <div class="foe landing" style="left:420px;top:200px"></div>
+      <div class="foe landing" style="left:700px;top:215px"></div>
+      <!-- 弾 -->
+      <div class="shot" style="left:300px;top:270px;width:150px;transform:rotate(-38deg)"></div>
+      <div class="shot" style="left:640px;top:270px;width:90px;transform:rotate(-70deg)"></div>
+      <!-- 防壁・兵器 -->
+      <div class="wall" style="left:60px;width:260px"></div>
+      <div class="wall" style="left:380px;width:200px;background:#7a6f60"></div>
+      <div class="wall" style="left:640px;width:230px"></div>
+      <div class="deck"><div class="grid"></div></div>
+      <div class="tower" style="left:150px;bottom:110px"><div class="hpb"><b style="width:90%"></b></div>機関銃<small>Lv2</small></div>
+      <div class="tower" style="left:450px;bottom:110px"><div class="hpb"><b style="width:55%;background:var(--accent)"></b></div>機関銃<small>Lv1</small></div>
+      <div class="tower" style="left:720px;bottom:110px"><div class="hpb"><b style="width:80%"></b></div>ロケット<small>Lv1</small></div>
+      <div class="sol" style="left:250px;bottom:60px"></div>
+      <div class="sol" style="left:380px;bottom:60px"></div>
+      <div class="sol" style="left:560px;bottom:60px"></div>
+      <div class="sol" style="left:640px;bottom:60px"></div>
+    </div>
+    <div class="side">
+      <h3>兵士からの報告（押すとその持ち場へ）</h3>
+      <div class="log">
+        <div class="msg see"><div class="h"><span><span class="tag">敵が見えた</span> 左翼</span><span>0:12</span></div>ボート2隻、左から来ます！</div>
+        <div class="msg see"><div class="h"><span><span class="tag">敵が見えた</span> 右翼</span><span>0:40</span></div>上陸艇が多い…9つ見えます</div>
+        <div class="msg ammo"><div class="h"><span><span class="tag">弾切れしそう</span> 中央</span><span>1:02</span></div>ケン：残り2箱です</div>
+        <div class="msg dying"><div class="h"><span><span class="tag">瀕死</span> 右翼</span><span>1:15</span></div>ミナがやられた！ 動けません</div>
+        <div class="msg brk hl"><div class="h"><span><span class="tag">破られそう</span> 右翼</span><span>1:22</span></div>防壁がもちません！ 応援を！</div>
+      </div>
+    </div>
+  </div>
+  <div class="bottom">
+    <div class="squad">
+      <div class="card"><div class="n">ケン</div><div class="mini">体 <span class="bar"><b style="width:90%"></b></span></div><div class="mini">弾 <span class="bar"><b style="width:18%;background:var(--accent)"></b></span></div><div class="note">機関銃に付いている</div></div>
+      <div class="card"><div class="n">ロイ</div><div class="mini">体 <span class="bar"><b style="width:70%"></b></span></div><div class="mini">弾 <span class="bar"><b style="width:60%"></b></span></div><div class="note">機関銃に付いている</div></div>
+      <div class="card"><div class="n">サラ</div><div class="mini">体 <span class="bar"><b style="width:100%"></b></span></div><div class="mini">弾 <span class="bar"><b style="width:85%"></b></span></div><div class="note">ロケットに付いている</div></div>
+      <div class="card"><div class="n">ジョー</div><div class="mini">体 <span class="bar"><b style="width:100%"></b></span></div><div class="mini">弾 <span class="bar"><b style="width:100%"></b></span></div><div class="note">待機</div></div>
+    </div>
+    <div class="cmds">
+      <div class="note">指示（兵士を選んでから）</div>
+      <div class="row"><div class="cbtn off">持ち場を移す</div><div class="cbtn off">弾を運ぶ</div><div class="cbtn off">救護</div></div>
+      <div class="note">一時停止すると、落ち着いて指示を出せる</div>
+    </div>
+  </div>
+</div>
+
+<div class="cap">場面2：報告を押して右翼へ。一時停止して、中央のジョーを右翼へ移す指示と、瀕死のミナの救護を出したところ</div>
+<div class="screen">
+  <div class="top">
+    <span class="chip date">12日目</span>
+    <span class="chip raidc">襲撃中 1:24 / 2:30</span>
+    <span class="chip hp">本部 <span class="bar"><b style="width:82%"></b></span></span>
+    <span class="chip">資金 $3,420</span>
+    <span class="sp"></span>
+    <span class="chip">指示が届くまで 約3秒</span>
+    <button class="btn on">▶ 再開 [Space]</button>
+    <button class="btn">×2</button>
+  </div>
+  <div class="posts">
+    <div class="post">
+      <div class="nm"><span class="dot" style="background:var(--good)"></span>左翼</div>
+      <div class="st"><span>兵士 3</span><span>敵 2</span><span>防壁 95%</span></div>
+    </div>
+    <div class="post">
+      <div class="nm"><span class="dot" style="background:var(--accent)"></span>中央</div>
+      <div class="st"><span>兵士 4→3</span><span>敵 6</span><span>防壁 70%</span></div>
+    </div>
+    <div class="post cur warn">
+      <span class="alert">破られそう</span>
+      <div class="nm"><span class="dot" style="background:var(--bad)"></span>右翼（見ている）</div>
+      <div class="st"><span>兵士 2→3</span><span>敵 9</span><span>防壁 22%</span></div>
+    </div>
+  </div>
+  <div class="main">
+    <div class="field">
+      <div class="wave" style="left:120px;top:80px;width:120px"></div>
+      <div class="wave" style="left:520px;top:50px;width:110px"></div>
+      <div class="wave" style="left:300px;top:170px;width:90px"></div>
+      <div class="label">右翼</div>
+      <div class="edge l">◀</div>
+      <div class="foe landing" style="left:140px;top:150px"></div>
+      <div class="foe landing" style="left:240px;top:205px"></div>
+      <div class="foe landing" style="left:330px;top:230px"></div>
+      <div class="foe landing" style="left:450px;top:215px"></div>
+      <div class="foe landing" style="left:560px;top:180px"></div>
+      <div class="foe landing" style="left:650px;top:225px"></div>
+      <div class="foe boat" style="left:400px;top:90px"></div>
+      <div class="foe boat" style="left:720px;top:120px"></div>
+      <div class="foe landing" style="left:800px;top:70px"></div>
+      <div class="wall" style="left:60px;width:200px"></div>
+      <div class="wall" style="left:300px;width:300px;background:#a0433a;border-color:#e2553f"></div>
+      <div class="wall" style="left:640px;width:230px"></div>
+      <div class="deck"><div class="grid"></div></div>
+      <div class="tower" style="left:200px;bottom:110px"><div class="hpb"><b style="width:40%;background:var(--bad)"></b></div>機関銃<small>Lv1</small></div>
+      <div class="tower" style="left:620px;bottom:110px"><div class="hpb"><b style="width:65%;background:var(--accent)"></b></div>機関銃<small>Lv1</small></div>
+      <div class="sol" style="left:300px;bottom:60px"></div>
+      <div class="sol dying" style="left:470px;bottom:70px"></div>
+      <div class="sol ghost" style="left:420px;bottom:60px"></div>
+      <div class="arrow" style="left:40px;bottom:72px;width:375px"></div>
+      <div class="tip" style="left:60px;bottom:86px">ジョー：中央から移動 → あと3秒で届く</div>
+      <div class="tip" style="left:510px;bottom:96px">救護：ミナを後ろへ運ぶ（あと3秒）</div>
+      <div class="pause">一時停止中</div>
+    </div>
+    <div class="side">
+      <h3>兵士からの報告（押すとその持ち場へ）</h3>
+      <div class="log">
+        <div class="msg see"><div class="h"><span><span class="tag">敵が見えた</span> 右翼</span><span>0:40</span></div>上陸艇が多い…9つ見えます</div>
+        <div class="msg ammo"><div class="h"><span><span class="tag">弾切れしそう</span> 中央</span><span>1:02</span></div>ケン：残り2箱です</div>
+        <div class="msg dying"><div class="h"><span><span class="tag">瀕死</span> 右翼</span><span>1:15</span></div>ミナがやられた！ 動けません</div>
+        <div class="msg brk"><div class="h"><span><span class="tag">破られそう</span> 右翼</span><span>1:22</span></div>防壁がもちません！ 応援を！</div>
+        <div class="msg cmd"><div class="h"><span><span class="tag">指示</span> 中央→右翼</span><span>1:24</span></div>ジョー、右翼へ回れ</div>
+        <div class="msg cmd"><div class="h"><span><span class="tag">指示</span> 右翼</span><span>1:24</span></div>ミナを後ろへ運べ</div>
+      </div>
+    </div>
+  </div>
+  <div class="bottom">
+    <div class="squad">
+      <div class="card"><div class="n">ダン</div><div class="mini">体 <span class="bar"><b style="width:60%"></b></span></div><div class="mini">弾 <span class="bar"><b style="width:50%"></b></span></div><div class="note">機関銃に付いている</div></div>
+      <div class="card bad"><div class="n">ミナ（瀕死）</div><div class="mini">体 <span class="bar"><b style="width:6%;background:var(--bad)"></b></span></div><div class="mini">残り <span style="color:var(--bad)">約20秒</span></div><div class="note">救護に向かっている</div></div>
+      <div class="card sel"><div class="n">ジョー（中央から）</div><div class="mini">体 <span class="bar"><b style="width:100%"></b></span></div><div class="mini">弾 <span class="bar"><b style="width:100%"></b></span></div><div class="note">移動中</div></div>
+    </div>
+    <div class="cmds">
+      <div class="note">指示：ジョー</div>
+      <div class="row"><div class="cbtn on">持ち場を移す</div><div class="cbtn">弾を運ぶ</div><div class="cbtn">救護</div></div>
+      <div class="note">指示は再開してから、遅れて届く（指揮で短くなる）</div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>
