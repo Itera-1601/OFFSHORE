@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280">
+<title>OFFSHORE TD版 横から見る画面のモック（BARRICADEZ 参考）</title>
+<style>
+@font-face { font-family: 'DotGothic16'; src: url('../../src/assets/fonts/DotGothic16.woff2') format('woff2'); }
+:root { --bg:#0b1e2d; --panel:#102638; --line:#1f3a4f; --chip:#132c40; --text:#f2eee4; --muted:#a9b8c4; --accent:#e8a04a; --bad:#e2553f; --good:#7fd08a; --teal:#4fd1c5; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #000; font-family: 'DotGothic16', monospace; color: var(--text); }
+.cap { color: #888; font-size: 14px; padding: 8px 4px; }
+.screen { width: 1280px; height: 720px; background: var(--bg); display: flex; flex-direction: column; overflow: hidden; margin-bottom: 24px; }
+.top { height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 2px solid var(--line); }
+.chip { background: var(--chip); padding: 5px 10px; font-size: 16px; white-space: nowrap; }
+.date { background: #1d3a52; color: var(--accent); }
+.raidc { background: #6b1d16; color: #fff; }
+.buildc { background: #1f4a2c; color: #c9ffd2; }
+.hp { display: flex; align-items: center; gap: 6px; }
+.bar { width: 110px; height: 10px; background: #2a3b48; position: relative; display: inline-block; }
+.bar b { position: absolute; left: 0; top: 0; bottom: 0; background: var(--good); }
+.sp { flex: 1; }
+.btn { background: #1d3a52; border: 2px solid #2f5a7a; color: var(--text); padding: 4px 12px; font-size: 16px; font-family: inherit; }
+.btn.on { background: var(--accent); color: #1a1208; border-color: #ffd08a; }
+.btn.go { background: #6b1d16; border-color: #e2553f; color: #fff; }
+.main { flex: 1; display: flex; min-height: 0; }
+.left { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.minimap { height: 30px; border-bottom: 2px solid var(--line); position: relative; background: #0a1824; }
+.minimap .mm-sea { position: absolute; left: 8px; right: 8px; bottom: 6px; height: 6px; background: #1b5578; }
+.minimap .mm-base { position: absolute; bottom: 12px; height: 8px; background: #8a7a68; }
+.minimap .mm-foe { position: absolute; bottom: 12px; width: 4px; height: 6px; background: var(--bad); }
+.minimap .mm-view { position: absolute; top: 3px; bottom: 3px; border: 2px solid var(--accent); }
+.minimap .mm-alert { position: absolute; top: 2px; font-size: 12px; color: #fff; background: var(--bad); padding: 0 4px; }
+.field { flex: 1; position: relative; overflow: hidden; background: linear-gradient(180deg, #1a2f4a 0%, #2b4a6a 55%, #3a5f80 100%); }
+.tile { position: absolute; width: 30px; height: 30px; }
+.sea { background: #124566; }
+.sea.top { background: #1d6a92; border-top: 3px solid #6fc3e8; }
+.deck { background: #6a5a48; border-top: 4px solid #9a8468; }
+.leg { background: linear-gradient(90deg, transparent 9px, #4a4a52 9px, #4a4a52 21px, transparent 21px); }
+.wall { background: #8a8f96; border: 2px solid #c8ced6; }
+.wall.dmg { background: #8a5a50; border-color: #e2553f; }
+.spike { background: linear-gradient(135deg, transparent 50%, #c9ced6 50%) 0 14px/10px 16px repeat-x; }
+.stair { background: repeating-linear-gradient(135deg, transparent 0 6px, #a08a6a 6px 10px); }
+.hq { background: #2c4a3a; border: 2px solid #7fd08a; }
+.gun, .rkt { background: #3c4a56; border: 2px solid #9fb0bf; color: #fff; font-size: 11px; display: flex; align-items: center; justify-content: center; }
+.rkt { border-color: #e8a04a; }
+.sol { background: var(--teal); border: 2px solid #c9fff8; transform: scale(.7); }
+.sol.dying { background: var(--bad); border-color: #ffc3b8; }
+.sol.ghost { background: transparent; border: 2px dashed var(--accent); transform: scale(.7); }
+.foe { background: #c6d07a; border: 2px solid #4a5020; transform: scale(.75); }
+.boat { background: #c9c2b0; border: 2px solid #5a5040; height: 14px !important; margin-top: 12px; }
+.grid-on .tile.empty { outline: 1px solid rgba(255,255,255,.08); }
+.ghostbuild { outline: 2px dashed var(--accent); background: rgba(232,160,74,.25); }
+.shot { position: absolute; height: 2px; background: #ffe08a; transform-origin: left center; }
+.path { position: absolute; border-top: 3px dashed rgba(226,85,63,.8); }
+.tip { position: absolute; background: #2a1f10; border: 2px solid var(--accent); color: #ffe2b8; font-size: 14px; padding: 4px 8px; white-space: nowrap; }
+.tip.red { background: #3a1410; border-color: var(--bad); color: #ffd0c8; }
+.lbl { position: absolute; font-size: 13px; color: rgba(255,255,255,.75); background: rgba(0,0,0,.3); padding: 1px 6px; }
+.pause { position: absolute; left: 0; right: 0; top: 14px; text-align: center; font-size: 24px; color: var(--accent); letter-spacing: 4px; }
+.side { width: 330px; background: var(--panel); border-left: 2px solid var(--line); display: flex; flex-direction: column; }
+.side h3 { font-size: 16px; font-weight: normal; padding: 8px 12px; border-bottom: 2px solid var(--line); color: var(--muted); }
+.log { flex: 1; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
+.msg { background: var(--chip); padding: 6px 8px; font-size: 14px; line-height: 1.4; border-left: 4px solid var(--muted); }
+.msg .h { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+.msg .tag { padding: 0 5px; color: #0b1e2d; }
+.msg.see { border-left-color: #8fb7ff; } .msg.see .tag { background: #8fb7ff; }
+.msg.brk { border-left-color: var(--bad); outline: 2px solid var(--accent); } .msg.brk .tag { background: var(--bad); color: #fff; }
+.msg.ammo { border-left-color: var(--accent); } .msg.ammo .tag { background: var(--accent); }
+.msg.dying { border-left-color: #ff7fb0; } .msg.dying .tag { background: #ff7fb0; }
+.msg.cmd { border-left-color: var(--good); background: #12301f; } .msg.cmd .tag { background: var(--good); }
+.fc { padding: 10px 12px; font-size: 14px; line-height: 1.7; border-bottom: 2px solid var(--line); }
+.fc b { color: var(--accent); font-weight: normal; }
+.bottom { height: 120px; border-top: 2px solid var(--line); display: flex; }
+.squad { flex: 1; display: flex; gap: 6px; padding: 8px 12px; }
+.card { width: 140px; background: var(--panel); border: 2px solid var(--line); padding: 6px 8px; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+.card.sel { border-color: var(--accent); background: #2a2414; }
+.card.bad { border-color: var(--bad); }
+.card .n { font-size: 15px; }
+.mini { display: flex; align-items: center; gap: 4px; color: var(--muted); }
+.mini .bar { width: 76px; height: 7px; }
+.cmds { width: 330px; border-left: 2px solid var(--line); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.row { display: flex; gap: 6px; }
+.cbtn { flex: 1; background: #1d3a52; border: 2px solid #2f5a7a; padding: 6px 4px; font-size: 15px; text-align: center; }
+.cbtn.on { background: var(--accent); color: #1a1208; border-color: #ffd08a; }
+.note { font-size: 12px; color: var(--muted); }
+.palette { flex: 1; display: flex; gap: 6px; padding: 8px 12px; }
+.pi { width: 104px; background: var(--panel); border: 2px solid var(--line); padding: 6px; font-size: 13px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.pi.sel { border-color: var(--accent); background: #2a2414; }
+.pi .ic { width: 30px; height: 30px; position: relative; }
+.pi .cost { color: var(--accent); }
+</style>
+</head>
+<body>
+
+<div class="cap">場面1：襲撃中（一時停止）。海から上陸してくる敵を、壁と罠で足止めして撃つ。報告を押すと、画面がその場所まで横に動く</div>
+<div class="screen" id="s1">
+  <div class="top">
+    <span class="chip date">12日目</span>
+    <span class="chip raidc">襲撃中 1:24 / 2:30</span>
+    <span class="chip hp">本部 <span class="bar"><b style="width:82%"></b></span></span>
+    <span class="chip">資金 $3,420</span>
+    <span class="sp"></span>
+    <span class="chip">指示が届くまで 約3秒</span>
+    <button class="btn on">▶ 再開 [Space]</button>
+    <button class="btn">×2</button>
+  </div>
+  <div class="main">
+    <div class="left">
+      <div class="minimap">
+        <div class="mm-sea"></div>
+        <div class="mm-base" style="left:420px;width:500px"></div>
+        <div class="mm-foe" style="left:300px"></div><div class="mm-foe" style="left:340px"></div><div class="mm-foe" style="left:380px"></div><div class="mm-foe" style="left:425px"></div>
+        <div class="mm-view" style="left:300px;width:400px"></div>
+        <span class="mm-alert" style="left:430px">破</span>
+        <span class="note" style="position:absolute;left:12px;top:7px">全体 ◀ 海 ─────────── 拠点 ▶</span>
+      </div>
+      <div class="field" id="f1"></div>
+    </div>
+    <div class="side">
+      <h3>兵士からの報告（押すとその場所へ）</h3>
+      <div class="log">
+        <div class="msg see"><div class="h"><span><span class="tag">敵が見えた</span></span><span>0:12</span></div>ボート3隻、上陸艇もいます！</div>
+        <div class="msg ammo"><div class="h"><span><span class="tag">弾切れしそう</span> 上の段</span><span>1:02</span></div>ケン：残り2箱です</div>
+        <div class="msg dying"><div class="h"><span><span class="tag">瀕死</span> 前の壁</span><span>1:15</span></div>ミナがやられた！ 動けません</div>
+        <div class="msg brk"><div class="h"><span><span class="tag">破られそう</span> 前の壁</span><span>1:22</span></div>前の壁がもちません！</div>
+        <div class="msg cmd"><div class="h"><span><span class="tag">指示</span></span><span>1:24</span></div>ジョー、前の壁へ回れ</div>
+        <div class="msg cmd"><div class="h"><span><span class="tag">指示</span></span><span>1:24</span></div>ミナを後ろへ運べ</div>
+      </div>
+    </div>
+  </div>
+  <div class="bottom">
+    <div class="squad">
+      <div class="card"><div class="n">ケン</div><div class="mini">体 <span class="bar"><b style="width:90%"></b></span></div><div class="mini">弾 <span class="bar"><b style="width:18%;background:var(--accent)"></b></span></div><div class="note">機関銃（上の段）</div></div>
+      <div class="card"><div class="n">サラ</div><div class="mini">体 <span class="bar"><b style="width:100%"></b></span></div><div class="mini">弾 <span class="bar"><b style="width:85%"></b></span></div><div class="note">ロケット（上の段）</div></div>
+      <div class="card bad"><div class="n">ミナ（瀕死）</div><div class="mini">体 <span class="bar"><b style="width:6%;background:var(--bad)"></b></span></div><div class="mini">残り <span style="color:var(--bad)">約20秒</span></div><div class="note">救護を待っている</div></div>
+      <div class="card sel"><div class="n">ジョー</div><div class="mini">体 <span class="bar"><b style="width:100%"></b></span></div><div class="mini">弾 <span class="bar"><b style="width:100%"></b></span></div><div class="note">前の壁へ移動中</div></div>
+    </div>
+    <div class="cmds">
+      <div class="note">指示：ジョー（行き先は画面を押して決める）</div>
+      <div class="row"><div class="cbtn on">移す</div><div class="cbtn">弾を運ぶ</div><div class="cbtn">救護</div></div>
+      <div class="note">再開してから、遅れて届く（指揮で短くなる）</div>
+    </div>
+  </div>
+</div>
+
+<div class="cap">場面2：建築（時間制限なし）。マス目に壁・罠・兵器を置いて、自分の布陣を組む。傷んだ物は「直す」か「売る」</div>
+<div class="screen" id="s2">
+  <div class="top">
+    <span class="chip date">13日目</span>
+    <span class="chip buildc">建築</span>
+    <span class="chip hp">本部 <span class="bar"><b style="width:82%"></b></span></span>
+    <span class="chip">資金 $2,180</span>
+    <span class="sp"></span>
+    <button class="btn">全部直す $340</button>
+    <button class="btn go">襲撃へ進む ▶</button>
+  </div>
+  <div class="main">
+    <div class="left">
+      <div class="minimap">
+        <div class="mm-sea"></div>
+        <div class="mm-base" style="left:420px;width:500px"></div>
+        <div class="mm-view" style="left:300px;width:400px"></div>
+        <span class="note" style="position:absolute;left:12px;top:7px">全体 ◀ 海 ─────────── 拠点 ▶</span>
+      </div>
+      <div class="field grid-on" id="f2"></div>
+    </div>
+    <div class="side">
+      <h3>今夜の予報（諜報：中）</h3>
+      <div class="fc">規模：<b>中</b><br>多い敵：<b>上陸部隊</b>（壁を登ってくる）<br>新しい敵：<b>なし</b>（次は 15日目）</div>
+      <h3>選んでいる物</h3>
+      <div class="fc">前の壁（Lv1）<br>体力 30% ／ 直す <b>$120</b> ／ 売る <b>+$60</b><div class="row" style="margin-top:6px"><div class="cbtn">直す</div><div class="cbtn">売る</div></div></div>
+    </div>
+  </div>
+  <div class="bottom">
+    <div class="palette">
+      <div class="pi sel"><div class="ic tile wall" style="position:relative"></div>壁<span class="cost">$50</span></div>
+      <div class="pi"><div class="ic tile spike" style="position:relative"></div>トゲの罠<span class="cost">$80</span></div>
+      <div class="pi"><div class="ic tile gun" style="position:relative">銃</div>機関銃<span class="cost">$300</span></div>
+      <div class="pi"><div class="ic tile rkt" style="position:relative">R</div>ロケット<span class="cost">$500</span></div>
+      <div class="pi"><div class="ic tile deck" style="position:relative"></div>足場<span class="cost">$40</span></div>
+      <div class="pi"><div class="ic tile stair" style="position:relative"></div>階段<span class="cost">$30</span></div>
+    </div>
+    <div class="cmds">
+      <div class="note">兵士の配置（予報に合わせて変える）</div>
+      <div class="row"><div class="cbtn">兵士を置く</div><div class="cbtn">外す</div></div>
+      <div class="note">置いた兵士は、兵器に付くか、その場で戦う</div>
+    </div>
+  </div>
+</div>
+
+<script>
+// 30px マス、31列 x 17行。左が海、右が拠点
+const C=31, R=17, T=30;
+const base = [
+"                               ",
+"                               ",
+"                               ",
+"                         HHHHH ",
+"                         HHHHH ",
+"                         HHHHH ",
+"                   G  K  HHHHH ",
+"                  #############",
+"                 =|           |",
+"           W    = |           |",
+"           W   =  |           |",
+"           W^^^W  |           |",
+"~~~~~~~~~~##########################",
+"~~~~~~~~~~ |     |     |     | ",
+"~~~~~~~~~~ |     |     |     | ",
+"~~~~~~~~~~~|~~~~~|~~~~~|~~~~~|~",
+"~~~~~~~~~~~|~~~~~|~~~~~|~~~~~|~",
+];
+function draw(id, extra, opts){
+  const f=document.getElementById(id);
+  for(let y=0;y<R;y++){
+    const row=(base[y]||"").padEnd(C," ");
+    for(let x=0;x<C;x++){
+      let ch=row[x];
+      const k=x+","+y; if(extra[k]!==undefined) ch=extra[k];
+      const d=document.createElement('div'); d.className='tile';
+      d.style.left=(x*T)+'px'; d.style.top=(y*T)+'px';
+      const seaRow = y>=12;
+      const under = (ch===' '||ch==='|'||ch==='B') && seaRow;
+      if(ch==='~'||under){ const s=document.createElement('div'); s.className='tile sea'+(y===12?' top':''); s.style.left=d.style.left; s.style.top=d.style.top; f.appendChild(s); if(ch==='~') continue; }
+      const m={'#':'deck','|':'leg','W':'wall','w':'wall dmg','^':'spike','=':'stair','H':'hq','G':'gun','K':'rkt','S':'sol','D':'sol dying','g':'sol ghost','E':'foe','B':'boat','P':'ghostbuild'};
+      if(m[ch]) d.className+=' '+m[ch]; else d.className+=' empty';
+      if(ch==='G') d.textContent='銃'; if(ch==='K') d.textContent='R';
+      if(ch==='H') { if(x!==25||y!==3) { d.className='tile hq'; } }
+      f.appendChild(d);
+    }
+  }
+  (opts||[]).forEach(o=>{ const e=document.createElement('div'); e.className=o.c; Object.assign(e.style,o.s); if(o.t) e.textContent=o.t; f.appendChild(e); });
+}
+// 場面1：襲撃中
+draw('f1', {
+ "11,9":"w","11,10":"w","11,11":"w",
+ "2,12":"B","5,12":"B","8,12":"B",
+ "10,10":"E","10,9":"E","10,11":"E","12,11":"E",
+ "14,10":"D","20,6":"S","23,6":"S","16,10":"g",
+ "13,10":"E",
+},[
+ {c:'lbl',s:{left:'760px',top:'60px'},t:'本部'},
+ {c:'lbl',s:{left:'300px',top:'230px'},t:'前の壁'},
+ {c:'lbl',s:{left:'800px',top:'292px'},t:'上の段'},
+ {c:'shot',s:{left:'585px',top:'195px',width:'200px',transform:'rotate(155deg)'}},
+ {c:'shot',s:{left:'675px',top:'195px',width:'330px',transform:'rotate(162deg)'}},
+ {c:'path',s:{left:'60px',top:'352px',width:'240px'}},
+ {c:'tip red',s:{left:'40px',top:'250px'},t:'壁を登ってくる'},
+ {c:'tip',s:{left:'470px',top:'400px'},t:'ジョー：上の段から前の壁へ（あと3秒）'},
+ {c:'tip',s:{left:'360px',top:'260px'},t:'救護：ミナ（あと3秒）'},
+ {c:'pause',s:{},t:'一時停止中'},
+]);
+// 場面2：建築
+draw('f2', {
+ "11,9":"w","11,10":"w","11,11":"w",
+ "21,9":"P","21,10":"P","21,11":"P",
+ "20,6":"S","23,6":"S","15,10":"S",
+},[
+ {c:'lbl',s:{left:'760px',top:'60px'},t:'本部'},
+ {c:'tip',s:{left:'560px',top:'240px'},t:'2つ目の壁を置く $50 ×3（クリックで決定）'},
+ {c:'tip red',s:{left:'290px',top:'200px'},t:'前の壁 30%'},
+]);
+</script>
+</body>
+</html>
