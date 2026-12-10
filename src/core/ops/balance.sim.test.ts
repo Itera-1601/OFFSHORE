@@ -9,7 +9,7 @@ import { equipDefaults, packOf, weaponOf } from './equipment';
 import { applySortie, createSortie, defaultLoad, rescue, runSortie, type SquadChoice } from './sortie';
 import { hireMerc } from '../people';
 import { START_GUN } from './equipment';
-import { CHAR } from '../characters';
+import { CHAR, rarityOf } from '../characters';
 import type { GameState } from '../types';
 
 const T0 = 1_700_000_000_000;
@@ -29,7 +29,7 @@ function oldStart(): GameState {
 /** フリーランス3人だけ */
 function freeOnly(): GameState {
   const g = createInitialState(T0);
-  g.mercs = g.mercs.filter((m) => CHAR[m.charId!].unit === 'free');
+  g.mercs = g.mercs.filter((m) => rarityOf(m.charId!) === 1);
   return g;
 }
 /** 新しい始まり（フリーランス3人＋ジョンソン） */
@@ -72,7 +72,7 @@ describe.skipIf(!(globalThis as { process?: { env: Record<string, string | undef
       console.log(`★${stars} 今まで      ${trial(oldStart, stars, N)}`);
       console.log(`★${stars} フリー3人   ${trial(freeOnly, stars, N)}`);
       console.log(`★${stars} 新しい始め  ${trial(newStart, stars, N)}`);
-      console.log(`★${stars} +★3（先頭）  ${trial(() => newPlus('takano'), stars, N)}`);
+      console.log(`★${stars} +★3（先頭）  ${trial(() => newPlus('ashford'), stars, N)}`);
     }
   });
 });
@@ -118,7 +118,7 @@ function raidTrial(make: () => GameState, night: number, n: number) {
 /** 6人（始めの4人＋★2を2人） */
 function six(): GameState {
   const g = createInitialState(T0);
-  for (const id of ['dubois', 'garnier']) {
+  for (const id of ['dubois', 'rossi']) {
     const m = hire2(g.mercs.length + 10, id);
     m.gear = { weapon: START_GUN[CHAR[id].gun], pack: 'pack_s' };
     g.mercs.push(m);

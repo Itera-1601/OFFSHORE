@@ -1,5 +1,6 @@
 import { REST_FATIGUE, REST_PROD_MUL, REST_REPAIR_MUL, SALARY_PER_MERC, WEEK_MS, dateOf, weeksToRaid } from './clock';
 import { tick } from './game';
+import { advanceRepair } from './repair';
 import { fatigueOf } from './ops/fatigue';
 import { CHAR, SALARY, rarityOf } from './characters';
 import { isRecruited, type Merc } from './people';
@@ -52,6 +53,9 @@ export function endWeek(prev: GameState, opts: { rest?: boolean; base?: Resource
     for (const m of s.mercs) m.trust = Math.max(0, m.trust - 5);
     events.push('給料が払えなかった（全員の信頼度 −5）');
   }
+
+  // 修理（休んだ週は2倍進む）
+  events.push(...advanceRepair(s, !!opts.rest));
 
   // 休んだ週は全員の疲労が大きく抜ける
   if (opts.rest) {

@@ -244,6 +244,7 @@ export function equip(prev: GameState, mercId: number, slot: Slot, id: string | 
   if (id && (s.armory[id] ?? 0) <= 0) return { ok: false, reason: '倉庫に在庫がない' };
   if (id && ITEM[id]?.slot !== slot) return { ok: false, reason: '付けられない' };
   if (id && slot === 'attach' && !fitsWeapon(ITEM[id] as AttachDef, weaponOf(m).type)) return { ok: false, reason: 'この武器には付けられない' };
+  if (slot === 'weapon' && m.mod && m.gear?.weapon === m.mod.weapon) return { ok: false, reason: '改造した武器は外せない' };
   const cur = m.gear?.[slot];
   if (cur) s.armory[cur] = (s.armory[cur] ?? 0) + 1;
   if (id) s.armory[id] -= 1;

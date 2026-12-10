@@ -8,8 +8,13 @@ import { resolveScout, scout, setAdjutant, type ScoutOutcome } from './core/scou
 import type { ScoutKind } from './core/characters';
 import {
   POST, POST_SLOTS, applyRaid, autoPicks, createRaid, nextWave, pullBack, raidDue, raidPrepBlocker, stationHeal, supply, supplyAll,
-  type PostId, type RaidPick, type RaidSummary,
+  type RaidPick, type RaidSummary,
 } from './core/raid';
+import {
+  expandSlots, improve, researchFort, scrapFort, setDevice, setWeapon, upgradeFort, type FortResearch, type OwnedFort, type PostId,
+} from './core/fortify';
+import { toggleRepair } from './core/repair';
+import { applyMod, reroll, toggleLock } from './core/mod';
 import { research, type ResearchSize } from './core/research';
 import type { ItemDef } from './core/ops/equipment';
 import {
@@ -702,6 +707,75 @@ class Store {
       this.save();
       this.toast(`${ITEM[id].name}を解体した`);
     }
+  }
+
+  // ---------- 防衛兵器と設備 ----------
+  private applyResult(r: { ok: true; state: GameState } | { ok: false; reason: string }, okText?: string) {
+    if (!r.ok) {
+      this.toast(r.reason, true);
+      return false;
+    }
+    this.setGame(r.state);
+    this.save();
+    if (okText) this.toast(okText);
+    return true;
+  }
+
+  fortResearch(kind: FortResearch): OwnedFort | null {
+    const r = researchFort(this.snap.game, kind, Math.random(), Math.random());
+    if (!r.ok) {
+      this.toast(r.reason, true);
+      return null;
+    }
+    this.setGame(r.state);
+    this.save();
+    return r.fort;
+  }
+
+  fortImprove(uid: number) {
+    this.applyResult(improve(this.snap.game, uid), '改修した');
+  }
+
+  fortUpgrade(uid: number) {
+    this.applyResult(upgradeFort(this.snap.game, uid), '更新した');
+  }
+
+  fortScrap(uid: number) {
+    this.setGame(scrapFort(this.snap.game, uid));
+    this.save();
+    this.toast('解体した');
+  }
+
+  postWeapon(post: PostId, uid: number | null) {
+    this.setGame(setWeapon(this.snap.game, post, uid));
+    this.save();
+  }
+
+  postDevice(post: PostId, i: number, uid: number | null) {
+    this.setGame(setDevice(this.snap.game, post, i, uid));
+    this.save();
+  }
+
+  postExpand(post: PostId) {
+    this.applyResult(expandSlots(this.snap.game, post), '枠を増やした');
+  }
+
+  toggleRepair(id: FacilityId, mercId: number) {
+    this.applyResult(toggleRepair(this.snap.game, id, mercId));
+  }
+
+  // ---------- 改造 ----------
+  modApply(mercId: number) {
+    this.applyResult(applyMod(this.snap.game, mercId, Math.random), '改造した（この武器は外せない）');
+  }
+
+  modReroll(mercId: number) {
+    this.applyResult(reroll(this.snap.game, mercId, Math.random), '振り直した');
+  }
+
+  modLock(mercId: number, i: number) {
+    this.setGame(toggleLock(this.snap.game, mercId, i));
+    this.save();
   }
 
   // ---------- 襲撃 ----------

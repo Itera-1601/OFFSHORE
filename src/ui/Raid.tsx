@@ -11,6 +11,7 @@ import { POSITION_NAME } from '../core/characters';
 import { weeksToRaid, dateOf } from '../core/clock';
 import type { GameState } from '../core/types';
 import { store, type Snapshot } from '../store';
+import { PostFortSlots } from './Forts';
 import { fmtNum, resName } from './format';
 import { Rank } from './Rank';
 
@@ -29,7 +30,7 @@ export function RaidNotice({ game }: { game: GameState }) {
           <span className="rn-tag">{RAID_TRAIT_NAME[plan.trait as RaidTrait]}</span>
           <span className="rn-tag">ウェーブ {plan.waves}</span>
         </div>
-        <div>狙われる：<b className="rn-target">{facilityName(plan.target)}</b>　<small>負けると{3}週、生産が止まる</small></div>
+        <div>狙われる：<b className="rn-target">{facilityName(plan.target)}</b>　<small>負けると、直すまで生産が止まる</small></div>
       </div>
       {due && (
         <button type="button" className="primary pbig rn-go" onClick={() => store.raidOpen()}>
@@ -44,6 +45,12 @@ export function RaidNotice({ game }: { game: GameState }) {
 
 export function RaidPrep({ snap }: { snap: Snapshot }) {
   const { game, ui, now } = snap;
+  /** その持ち場でいちばん戦闘力の低い隊員が兵器に付く */
+  const crewName = (here: { mercId: number }[]) => {
+    const ms = here.map((p) => game.mercs.find((m) => m.id === p.mercId)).filter((m) => m) as typeof game.mercs;
+    if (!ms.length) return '';
+    return [...ms].sort((a, b) => soldierOf(a).power - soldierOf(b).power)[0].name;
+  };
   const picks = ui.raidPrep!.picks;
   const plan = raidPlan(game, nextNight(game));
   const cands = candidates(game, now, busyMercs(game));
@@ -89,7 +96,10 @@ export function RaidPrep({ snap }: { snap: Snapshot }) {
                     </button>
                   );
                 })}
-                <div className="rp-wslot">兵器の枠（あとで）</div>
+                <PostFortSlots game={game} post={post.id} />
+                {game.posts[post.id].weapon !== null && (
+                  <span className="sub">{crewName(here) ? `兵器には${crewName(here)}が付く（自分の銃は撃たない）` : '兵器に付く隊員がいない'}</span>
+                )}
               </div>
             );
           })}
@@ -193,7 +203,7 @@ export function RaidResult({ snap }: { snap: Snapshot }) {
       <div className="box rr">
         <span className="rr-head">
           <span className={s.result === 'win' ? 'good' : s.result === 'retreat' ? 'amber' : 'bad'}>第{s.night}夜　{head}</span>
-          <span className="sub">{s.broken ? `${s.target}が壊れた（3週、生産が止まる）` : `${s.target}は無事`}</span>
+          <span className="sub">{s.broken ? `${s.target}が壊れた（本部で人を回して直す）` : `${s.target}は無事`}</span>
         </span>
         <div className="rr-waves">
           {Array.from({ length: s.waves }, (_, i) => (

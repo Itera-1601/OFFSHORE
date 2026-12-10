@@ -9,6 +9,9 @@ import {
 } from './ops/sortie';
 import type { Mission } from './missions';
 import { rng } from './rng';
+import { REPAIR_WORK } from './repair';
+import { FORT, NIGHT_ACC, guardOf, lightOf, mineDmgOf, slowOf, weaponDmg, type PostId } from './fortify';
+import { GUNS as GUN_TABLE } from './ops/gear';
 import { FACILITY, type FacilityId, type GameState, type Resources } from './types';
 
 /**
@@ -21,15 +24,13 @@ export const MAX_WAVES = 5;
 /** 撃退したウェーブ1つあたりの報酬 */
 export const PARTS_PER_WAVE = 1;
 export const FAME_PER_WAVE = 10;
-/** 壊れた施設が直るまで */
-export const BROKEN_WEEKS = 3;
 /** 襲撃で倒れた隊員の重傷 */
 export const RAID_INJURY_WEEKS = 3;
 
 export type RaidTrait = 'infantry' | 'sniper' | 'gunner';
 export const RAID_TRAIT_NAME: Record<RaidTrait, string> = { infantry: '歩兵が多い', sniper: '狙撃兵がいる', gunner: '機関銃手がいる' };
 
-export type PostId = 'pier' | 'nest' | 'roof';
+export type { PostId };
 export interface PostDef {
   id: PostId;
   name: string;
@@ -67,7 +68,7 @@ export function nextNight(s: GameState): number {
 }
 
 /** 狙われうる施設（建っていて、生産しているもの） */
-const TARGETS: FacilityId[] = ['arsenal', 'rig', 'medbay', 'farm', 'hq'];
+const TARGETS: FacilityId[] = ['arsenal', 'medbay', 'farm', 'hq'];
 
 export function raidPlan(s: GameState, night: number): RaidPlan {
   const r = rng(9001 + night * 7919);
@@ -112,6 +113,10 @@ export function raidPrepBlocker(s: GameState, picks: RaidPick[]): string | null 
   return null;
 }
 
+/** 敵は何人ずつ、何秒おきに上がってくるか */
+const GROUP = 4;
+const GROUP_EVERY = 7;
+
 /** 敵の強さ（任務の★に相当） */
 const raidStars = (night: number) => Math.min(5, 1 + Math.floor(night / 2));
 
@@ -122,7 +127,7 @@ function spawnWave(so: Sortie) {
   const stars = raidStars(plan.night);
   let id = Math.max(100, ...so.enemies.map((e) => e.id));
   const w = rd.wave;
-  const grunts = Math.min(16, 4 + w * 2 + Math.floor(plan.night / 2) + (plan.trait === 'infantry' ? 3 : 0));
+  const grunts = Math.min(28, 8 + w * 3 + plan.night + (plan.trait === 'infantry' ? 3 : 0));
   const elites = (w >= 2 ? 1 + Math.floor(plan.night / 3) : 0) + (plan.trait !== 'infantry' && w >= 2 ? 1 : 0);
   const spawnX = () => RAID_SHORE_X + r.range(120, 300);
   const y = () => r.range(50, 250);
@@ -139,7 +144,9 @@ function spawnWave(so: Sortie) {
   }
   if (plan.big && w === rd.waves) list.push(makeEnemy(++id, 'boss', stars, RAID_SHORE_X + 330, 150, r));
   // 前のウェーブの倒れた敵は片づける
-  so.enemies = [...so.enemies.filter((e) => e.alive), ...list];
+  so.enemies = so.enemies.filter((e) => e.alive);
+  // 群れ（4人ずつ）に分けて、7秒おきに上がってくる。精鋭と指揮官は最後の群れ
+  rd.queue = list.map((e, i) => ({ at: so.t + Math.floor(i / GROUP) * GROUP_EVERY, e }));
 }
 
 /** 襲撃の戦いを作る */
@@ -179,9 +186,62 @@ export function createRaid(s: GameState, picks: RaidPick[], now: number): Sortie
     stockKits: Math.max(0, Math.floor(s.resources.medkit) - taken.medkits), stationKits: 0,
     reserve: s.mercs.filter((m) => !picks.some((p) => p.mercId === m.id)).map((m) => m.id),
     trait: plan.trait,
+    slow: 1, mines: [], crew: {}, queue: [],
   };
+  applyForts(s, so, picks);
+  // 兵器の弾帯が倉庫の弾より多ければ、本数を減らす
+  for (const a of so.allies) {
+    if (!so.raid.crew[a.id]) continue;
+    while (a.ammo > 0 && squadTaken(so).ammo + squadTaken(so).pistol > s.resources.ammo) {
+      a.ammo -= 1;
+      a.ammoTaken -= 1;
+    }
+  }
+  // 兵器に付いた隊員は弾帯を持ち出すので、倉庫の残りを数え直す
+  const t2 = squadTaken(so);
+  so.raid.stockAmmo = Math.max(0, Math.floor(s.resources.ammo) - t2.ammo - t2.pistol);
   spawnWave(so);
   return so;
+}
+
+/** 防衛兵器と設備を、戦いに入れる */
+function applyForts(s: GameState, so: Sortie, picks: RaidPick[]) {
+  const rd = so.raid!;
+  const fort = (uid: number | null) => (uid === null ? undefined : s.forts.find((f) => f.uid === uid));
+  const placed = POSTS.flatMap((p) => s.posts[p.id].devices.map((uid) => ({ post: p, f: fort(uid) }))).filter((x) => x.f);
+  // 夜：サーチライトや照明弾がないと、全員の命中が下がる
+  const lights = placed.filter((x) => FORT[x.f!.id].effect === 'light').map((x) => lightOf(x.f!));
+  const night = lights.length ? Math.max(...lights) : NIGHT_ACC;
+  for (const a of so.allies) a.acc *= night;
+  // 鉄条網：いちばん効くもの
+  const slows = placed.filter((x) => FORT[x.f!.id].effect === 'slow').map((x) => slowOf(x.f!));
+  rd.slow = slows.length ? Math.min(...slows) : 1;
+  // 地雷：置いた持ち場の手前
+  rd.mines = placed.filter((x) => FORT[x.f!.id].effect === 'mine').map((x, i) => ({
+    uid: x.f!.uid, x: x.post.x + 140 + (i % 2) * 30, y: x.post.ys[i % 2], dmg: mineDmgOf(x.f!), used: false,
+  }));
+  for (const post of POSTS) {
+    const here = so.allies.filter((a, i) => picks[i]?.post === post.id);
+    // 土嚢・防壁：その持ち場の隊員が受けるダメージを減らす
+    const guards = s.posts[post.id].devices.map((uid) => fort(uid)).filter((f) => f && FORT[f.id].effect === 'guard').map((f) => guardOf(f!));
+    if (guards.length) for (const a of here) a.armorTaken *= Math.min(...guards);
+    // 兵器：その持ち場でいちばん戦闘力の低い隊員が付く
+    const w = fort(s.posts[post.id].weapon);
+    if (!w || here.length === 0) continue;
+    const d = FORT[w.id];
+    const a = [...here].sort((x, y) => x.power - y.power)[0];
+    const g = GUN_TABLE[d.gun!];
+    Object.assign(a, {
+      gun: d.gun!, weaponId: w.id, weaponName: `${d.name}${w.star ? `★${w.star}` : ''}`,
+      // 付く人のランクにあまり左右されない
+      acc: (d.acc ?? 0.6) * (0.9 + a.power / 500) * night,
+      dmgMul: weaponDmg(w), rofMul: d.rof ?? 1, reloadMul: 1, apt: false, attAcc: [1, 1, 1], attachName: '',
+      magSize: d.belt!, ammo: d.belts! - 1, roundsMain: d.belt!, mag: d.belt!, ammoTaken: d.belts!,
+      sidearm: false,
+    });
+    void g;
+    rd.crew[a.id] = d.name;
+  }
 }
 
 // ───────── 合間の操作 ─────────
@@ -314,7 +374,16 @@ export function applyRaid(prev: GameState, so: Sortie, now: number): { state: Ga
   const broken = result !== 'win';
   if (broken) {
     const p = s.platforms.find((x) => x.facility?.type === plan.target);
-    if (p?.facility) p.facility.brokenUntil = now + BROKEN_WEEKS * WEEK_MS;
+    if (p?.facility) {
+      p.facility.repairLeft = REPAIR_WORK;
+      p.facility.repairCrew = [];
+    }
+  }
+  // 使った地雷はなくなる
+  const used = rd.mines.filter((m) => m.used).map((m) => m.uid);
+  if (used.length) {
+    s.forts = s.forts.filter((f) => !used.includes(f.uid));
+    for (const p of POSTS) s.posts[p.id].devices = s.posts[p.id].devices.filter((u) => !used.includes(u));
   }
   s.raidDoneWeek = s.week;
   s.raidNight = rd.night;

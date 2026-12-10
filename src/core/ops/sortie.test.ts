@@ -94,7 +94,7 @@ describe('横スクロールの任務', () => {
     expect(roundsLeft(switched!)).toBe(0);
   });
 
-  it('瀕死は放っておくと死に、救出すれば戦線離脱で助かる', () => {
+  it('瀕死は放っておくと重傷（死なない）、救出すれば軽いけがで済む', () => {
     const { so } = setup();
     const [a, b] = so.allies;
     a.state = 'down'; a.hp = 0; a.downUntil = so.t + DOWN_SEC;
@@ -104,10 +104,22 @@ describe('横スクロールの任務', () => {
     expect(rescue(so, a.id)).toBe(true);
     for (let i = 0; i < 200; i++) step(so);
     expect(a.state).toBe('out');
-    expect(b.state).toBe('dead');
+    expect(a.severe).toBeFalsy();
+    expect(b.state).toBe('out');
+    expect(b.severe).toBe(true);
   });
 
-  it('戦死すると装備を失う', () => {
+  it('通常の任務では、置いてきた隊員も戦死せず重傷で戻る', () => {
+    const { g, m, so } = setup();
+    so.allies[0].state = 'down';
+    retreat(so);
+    const { state, summary } = applySortie(g, so, m, Date.now(), 99);
+    expect(summary.dead.length).toBe(0);
+    expect(state.mercs.some((x) => x.id === so.allies[0].mercId)).toBe(true);
+    expect(summary.injured.some((n) => n.includes('重傷'))).toBe(true);
+  });
+
+  it('（襲撃で）戦死すると装備を失う', () => {
     const { g, m, so } = setup();
     so.allies[0].state = 'dead';
     retreat(so);

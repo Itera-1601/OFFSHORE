@@ -22,6 +22,8 @@ export interface Merc {
   charId?: string;
   /** 強化の回数（被りを素材にした回数。0〜5） */
   enhance?: number;
+  /** 改造した武器（その武器を持っている間だけ効く。外せない） */
+  mod?: import('./mod').WeaponMod;
 }
 
 /** スカウトで来たキャラを隊員にする */

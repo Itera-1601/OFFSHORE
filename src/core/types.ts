@@ -54,7 +54,16 @@ export interface DefenseSlot {
 export interface Platform {
   q: number;
   r: number;
-  facility?: { type: FacilityId; level: number; /** 襲撃で壊れて、直るまで生産しない（時刻） */ brokenUntil?: number };
+  facility?: {
+    type: FacilityId;
+    level: number;
+    /** 古い形（使わない） */
+    brokenUntil?: number;
+    /** 襲撃で壊れた。直るまでの残りの作業（0なら無事）。直るまで生産しない */
+    repairLeft?: number;
+    /** 修理に回している隊員 */
+    repairCrew?: number[];
+  };
   job?: Job;
   defenses?: DefenseSlot[]; // 砲座（最大2）
 }
@@ -135,6 +144,11 @@ export interface GameState {
   raidDoneWeek: number | null;
   /** 迎え撃った夜の数 */
   raidNight: number;
+  // 防衛兵器と設備
+  forts: import('./fortify').OwnedFort[];
+  fortSeq: number;
+  /** 持ち場ごとに置いた兵器と設備 */
+  posts: Record<import('./fortify').PostId, import('./fortify').PostSetup>;
 }
 
 export const emptyResources = (): Resources => ({

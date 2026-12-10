@@ -1,4 +1,6 @@
 import { rng, type Rng } from '../rng';
+import { modMul } from '../mod';
+import { WEEK_MS } from '../clock';
 import { CHAR, FAME_PER_STAR, SORTIE_FEE, rarityOf, type SkillId } from '../characters';
 import { trustTier, type Merc } from '../people';
 import type { Mission } from '../missions';
@@ -155,6 +157,8 @@ export interface Fighter {
   skill?: SkillId;
   /** 猛攻で上がる前の連射 */
   baseRof?: number;
+  /** 通常の任務で重傷になった（長く出られない） */
+  severe?: boolean;
   // 敵
   kind: EnemyKind;
   area: number;
@@ -273,6 +277,14 @@ export interface RaidState {
   /** 控え（隊員の id） */
   reserve: number[];
   trait: string;
+  /** 鉄条網：上陸した敵の足の倍率 */
+  slow: number;
+  /** 地雷：敵がこの x より手前に来ると爆発する */
+  mines: { uid: number; x: number; y: number; dmg: number; used: boolean }[];
+  /** 兵器に付いている隊員（ally の id → 兵器の名前） */
+  crew: Record<number, string>;
+  /** これから上がってくる敵（時刻になったら出る） */
+  queue: { at: number; e: Fighter }[];
 }
 
 /** 基地の線（ここまで来た敵は施設を壊す） */
@@ -392,6 +404,15 @@ export function createSortie(s: GameState, m: Mission, picks: SquadChoice[], now
       seeCover: !!at?.seeCover, attachName: at?.name ?? '',
       armorTaken: ar.taken, capacity: pk.capacity, ammo, pistol, medkits, ammoTaken: ammo, pistolTaken: pistol, medkitsTaken: medkits,
     });
+    // 改造した武器の追加の能力
+    const mm = modMul(merc);
+    f.dmgMul *= mm.dmg;
+    f.acc *= mm.acc;
+    f.rofMul *= mm.rof;
+    f.reloadMul *= mm.reload;
+    f.speed *= mm.speed;
+    f.attAcc = [f.attAcc[0], f.attAcc[1], f.attAcc[2] * mm.far];
+    f.armorTaken *= mm.taken;
     // 1本ずつ差し込んでおく
     if (f.ammo > 0) {
       f.ammo -= 1;
@@ -796,11 +817,13 @@ function fire(so: Sortie, u: Fighter) {
   if (target.state === 'down') {
     // 襲撃では、倒れた隊員は持ち場の陰で伏せている（とどめは刺されない）
     if (so.raid) return;
+    // 通常の任務：倒れたところをさらに撃たれると重傷（死にはしない）
     if (r.next() < FATAL_CHANCE) {
-      target.state = 'dead';
+      target.state = 'out';
+      target.severe = true;
       target.hp = 0;
       so.events.push({ kind: 'down' });
-      say(so, target.id, `（${target.name}が撃たれた……）`, true);
+      say(so, target.id, `（${target.name}が撃たれた……重傷だ）`, true);
       so.slowUntil = so.t + 2;
     }
     return;
@@ -983,9 +1006,11 @@ export function step(so: Sortie, dt = DT) {
   // 瀕死の時間切れ
   for (const a of so.allies) {
     if (a.state === 'down' && !a.carriedBy && so.t >= a.downUntil) {
-      a.state = 'dead';
+      // 通常の任務では死なない。間に合わなかった隊員は重傷で動けなくなる（死ぬのは襲撃のときだけ）
+      a.state = 'out';
+      a.severe = true;
       so.events.push({ kind: 'down' });
-      say(so, a.id, `（${a.name}の応答が途絶えた……）`, true);
+      say(so, a.id, `（${a.name}が動けない……重傷だ）`, true);
     }
   }
 
@@ -1025,6 +1050,8 @@ export function step(so: Sortie, dt = DT) {
 function raidStep(so: Sortie, rd: RaidState, dt: number) {
   if (rd.phase !== 'battle') return;
   so.t += dt;
+  // 敵は群れごとに、少しずつ海から上がってくる
+  while (rd.queue.length && rd.queue[0].at <= so.t) so.enemies.push(rd.queue.shift()!.e);
   so.fx = so.fx.filter((f) => so.t - f.t < 0.7);
   so.pops = so.pops.filter((p) => so.t - p.t < 1.2);
   // 味方は持ち場へ（土嚢の陰）
@@ -1063,8 +1090,26 @@ function raidStep(so: Sortie, rd: RaidState, dt: number) {
     const stop = 90 + (e.id % 5) * 20;
     if (e.x - nearest > stop) {
       e.moving = true;
-      moveToward(e, e.x - 40, e.y, e.speed, dt);
+      moveToward(e, e.x - 40, e.y, e.speed * (e.x < RAID_SHORE_X ? rd.slow : 1), dt);
     } else e.moving = false;
+  }
+  // 地雷：持ち場の手前まで来た敵の足元で爆発し、周りの敵も巻き込む
+  for (const mn of rd.mines) {
+    if (mn.used) continue;
+    const hit = so.enemies.find((e) => e.alive && e.x <= mn.x && Math.abs(e.y - mn.y) < 70);
+    if (!hit) continue;
+    mn.used = true;
+    so.events.push({ kind: 'boom' });
+    pop(so, hit.x, hit.y - 24, '地雷！');
+    for (const e of so.enemies) {
+      if (!e.alive || Math.hypot(e.x - hit.x, e.y - hit.y) > 70) continue;
+      e.hp -= mn.dmg;
+      if (e.hp <= 0) {
+        e.hp = 0;
+        e.alive = false;
+        so.kills += 1;
+      }
+    }
   }
   for (const u of [...so.allies, ...so.enemies]) {
     if (!canShoot(u)) continue;
@@ -1079,7 +1124,7 @@ function raidStep(so: Sortie, rd: RaidState, dt: number) {
     so.outcome = 'lose';
     return;
   }
-  if (so.enemies.every((e) => !e.alive)) {
+  if (rd.queue.length === 0 && so.enemies.every((e) => !e.alive)) {
     rd.wavesCleared = rd.wave;
     // 倒れていた隊員は瀕死になる（下げずに次へ出して、また倒れると戦死）
     for (const a of so.allies) {
@@ -1141,6 +1186,9 @@ export interface MemberResult {
 
 /** 瀕死のまま任務が終わったときに死ぬ確率 */
 export const LEFT_DOWN_DEATH = 0.5;
+/** けが（助けて連れ帰った）と重傷（間に合わなかった・置いてきた）で出られない週 */
+export const INJURY_WEEKS = 2;
+export const SEVERE_WEEKS = 4;
 
 export function applySortie(prev: GameState, so: Sortie, m: Mission | undefined, now: number, capacity: number): { state: GameState; summary: SortieSummary } {
   const s: GameState = structuredClone(prev);
@@ -1178,11 +1226,9 @@ export function applySortie(prev: GameState, so: Sortie, m: Mission | undefined,
   for (const a of so.allies) {
     const merc = s.mercs.find((x) => x.id === a.mercId);
     if (!merc) continue;
-    let died = a.state === 'dead';
-    if (a.state === 'down') {
-      const chance = result === 'fail' ? 1 : LEFT_DOWN_DEATH * (a.traits.includes('tough') ? 0.5 : 1);
-      died = r.next() < chance;
-    }
+    // 通常の任務では死なない（死ぬのは襲撃のときだけ）。置いてきた隊員は重傷で戻る
+    const died = a.state === 'dead';
+    const severe = !!a.severe || a.state === 'down';
     if (died) {
       dead.push(merc.name);
       s.mercs = s.mercs.filter((x) => x.id !== merc.id);
@@ -1192,8 +1238,8 @@ export function applySortie(prev: GameState, so: Sortie, m: Mission | undefined,
     addFatigue(s, merc, now, fatigueGain(so.t, a.dmgTaken / Math.max(1, a.maxHp)));
     if (a.fatigue === 'exhausted') merc.trust = Math.max(0, merc.trust - 4);
     if (a.state === 'out' || a.state === 'down') {
-      merc.injuredUntil = now + 2 * 3_600_000;
-      injured.push(merc.name);
+      merc.injuredUntil = now + (severe ? SEVERE_WEEKS : INJURY_WEEKS) * WEEK_MS;
+      injured.push(severe ? `${merc.name}（重傷）` : merc.name);
     } else if (a.hp < a.maxHp * 0.5) {
       // 軽い傷は休めば出られる（けがにはせず、疲労を多めにためる）
       addFatigue(s, merc, now, 15);

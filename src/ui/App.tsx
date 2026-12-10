@@ -16,6 +16,9 @@ import { PER_WEEK, dateOf, weeksToRaid } from '../core/clock';
 import { salaryOf } from '../core/calendar';
 import { RAID_NOTICE_WEEKS, raidDue, raidNoticeOn } from '../core/raid';
 import { RaidNotice } from './Raid';
+import { REPAIR_MAX_CREW, brokenOf, repairCrew, repairWeeks } from '../core/repair';
+import { isInjured } from '../core/people';
+import { busyMercs } from '../core/game';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'base', label: '本部' },
@@ -158,7 +161,11 @@ function HqView({ game, now }: { game: GameState; now: number }) {
                   <b>{def.name}</b>
                   <span className="stars">{built.length === 0 ? (job ? '建設中' : '未建設') : `Lv${lv}${def.maxCount > 1 ? ` ×${built.length}` : ''}`}</span>
                 </div>
-                <small>{built.length ? effectText(id, lv) : def.desc}</small>
+                {brokenOf(game, id) ? (
+                  <small className="bad">壊れている（人を回して直す）</small>
+                ) : (
+                  <small>{built.length ? effectText(id, lv) : def.desc}</small>
+                )}
                 {job && <JobProgress job={job} now={now} />}
               </button>
             );
@@ -180,6 +187,7 @@ function FacilityPanel({ game, id, now }: { game: GameState; id: FacilityId; now
   return (
     <>
       <h1>{def.name}</h1>
+      {brokenOf(game, id) && <RepairBox game={game} id={id} now={now} />}
       <p className="desc">{def.desc}</p>
       {built.map((p, i) => (
         <p key={i} className="kv">
@@ -302,6 +310,34 @@ function WeekReportView({ game }: { game: GameState }) {
         </ul>
         <button type="button" className="primary" onClick={() => store.closeWeekReport()}>OK</button>
       </div>
+    </div>
+  );
+}
+
+// ───────── 修理 ─────────
+
+function RepairBox({ game, id, now }: { game: GameState; id: FacilityId; now: number }) {
+  const p = brokenOf(game, id)!;
+  const crew = p.facility!.repairCrew ?? [];
+  const others = repairCrew(game);
+  const busy = busyMercs(game);
+  const weeks = repairWeeks(p);
+  return (
+    <div className="repair">
+      <b className="bad">壊れている・生産が止まっている</b>
+      <small>{weeks ? `今の${crew.length}人で あと${weeks}週（休むと2倍の速さ）` : '隊員を回すと直る（2人で4週、4人で2週）'}</small>
+      <div className="repair-list">
+        {game.mercs.map((m) => {
+          const on = crew.includes(m.id);
+          const blocked = !on && (others.has(m.id) || busy.has(m.id) || isInjured(m, now) || crew.length >= REPAIR_MAX_CREW);
+          return (
+            <button key={m.id} type="button" className={`small${on ? ' on' : ''}`} disabled={blocked} onClick={() => store.toggleRepair(id, m.id)}>
+              {m.name}
+            </button>
+          );
+        })}
+      </div>
+      <small className="desc">回した隊員は、直るまで出撃も派遣もできない</small>
     </div>
   );
 }

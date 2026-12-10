@@ -9,12 +9,14 @@ import {
 } from '../core/ops/equipment';
 import type { GameState, Resources } from '../core/types';
 import { store, type Snapshot } from '../store';
+import { FortCenter, FortHome, FortPanel } from './Forts';
+import { MOD_COST, modBlocker, modOf, modText, rerollBlocker, rerollCost } from '../core/mod';
 import { POSITION_NAME } from '../core/characters';
 import { FAVORED, SIZES, SIZE, adjutantPosition, gunRates, researchBlocker, tierCap, tierRates, type ResearchSize } from '../core/research';
 import { fmtNum, resColor, resName } from './format';
 import { Rank } from './Rank';
 
-type Mode = 'equip' | 'research' | 'stock' | 'codex';
+type Mode = 'equip' | 'research' | 'fort' | 'stock' | 'codex';
 
 const stars = (n: number) => '★'.repeat(n);
 
@@ -51,6 +53,7 @@ export function GearView({ snap }: { snap: Snapshot }) {
   const [mercId, setMercId] = useState<number | null>(null);
   const [itemId, setItemId] = useState<string | null>(null);
   const [size, setSize] = useState<ResearchSize>('s');
+  const [fortSel, setFortSel] = useState<number | null>(null);
   const merc = game.mercs.find((m) => m.id === mercId) ?? null;
   const item = itemId ? ITEM[itemId] : null;
   return (
@@ -58,9 +61,9 @@ export function GearView({ snap }: { snap: Snapshot }) {
       <section className="center">
         <div className="center-head">
           <div className="modes" role="group" aria-label="装備の画面">
-            {(['equip', 'research', 'stock', 'codex'] as Mode[]).map((k) => (
-              <button key={k} type="button" className={`small${mode === k ? ' on' : ''}`} aria-pressed={mode === k} onClick={() => { setMode(k); setItemId(null); }}>
-                {{ equip: '装備編成', research: '研究', stock: '倉庫', codex: '図鑑' }[k]}
+            {(['equip', 'research', 'fort', 'stock', 'codex'] as Mode[]).map((k) => (
+              <button key={k} type="button" className={`small${mode === k ? ' on' : ''}`} aria-pressed={mode === k} onClick={() => { setMode(k); setItemId(null); setFortSel(null); }}>
+                {{ equip: '装備編成', research: '研究', fort: '防衛', stock: '倉庫', codex: '図鑑' }[k]}
               </button>
             ))}
           </div>
@@ -68,6 +71,7 @@ export function GearView({ snap }: { snap: Snapshot }) {
             {mode === 'equip' && '傭兵を選んで、倉庫の装備と付け替える'}
             {mode === 'research' && `兵器工廠 Lv${levelOf(game, 'arsenal')}・★${tierCap(game)}まで出る`}
             {mode === 'stock' && '余った装備は解体して材料に戻せる'}
+            {mode === 'fort' && '襲撃で使う兵器と設備'}
             {mode === 'codex' && `図鑑 ${game.codex.length} / ${ITEMS.length}`}
           </small>
         </div>
@@ -93,6 +97,7 @@ export function GearView({ snap }: { snap: Snapshot }) {
           </div>
         )}
         {mode === 'research' && <ResearchCenter game={game} size={size} onSize={setSize} />}
+        {mode === 'fort' && <FortCenter game={game} sel={fortSel} onSel={setFortSel} />}
         {(mode === 'stock' || mode === 'codex') && (
           <div className="gearlist">
             {([['weapon', WEAPON_ITEMS], ['attach', ATTACH_ITEMS], ['armor', ARMOR_ITEMS], ['pack', PACK_ITEMS]] as [Slot, ItemDef[]][]).map(([slot, list]) => (
@@ -131,6 +136,7 @@ export function GearView({ snap }: { snap: Snapshot }) {
           </>
         ))}
         {mode === 'research' && <ResearchPanel game={game} size={size} />}
+        {mode === 'fort' && (fortSel !== null ? <FortPanel game={game} uid={fortSel} /> : <FortHome game={game} />)}
         {(mode === 'stock' || mode === 'codex') && (item ? <ItemPanel game={game} item={item} mode={mode} /> : (
           <>
             <h1>{mode === 'stock' ? '倉庫' : '図鑑'}</h1>
@@ -179,7 +185,41 @@ function EquipPanel({ game, mercId }: { game: GameState; mercId: number }) {
           </div>
         );
       })}
+      <ModBox game={game} mercId={m.id} />
     </>
+  );
+}
+
+/** 改造：武器を専用にして、追加の能力を付ける */
+function ModBox({ game, mercId }: { game: GameState; mercId: number }) {
+  const m = game.mercs.find((x) => x.id === mercId)!;
+  const mod = modOf(m);
+  if (!m.gear?.weapon) return null;
+  if (!mod) {
+    const why = modBlocker(game, mercId);
+    return (
+      <div className="slot">
+        <h2>改造</h2>
+        <p className="desc">この武器を{m.name}の専用にする。外せなくなる代わりに、追加の能力が1〜3行付く。戦死すると失う</p>
+        <button type="button" className="primary" disabled={!!why} onClick={() => store.modApply(mercId)}>改造する（改造パーツ{MOD_COST}）</button>
+        {why && <p className="reason">{why}</p>}
+      </div>
+    );
+  }
+  const why = rerollBlocker(game, mercId);
+  return (
+    <div className="slot">
+      <h2>改造済み（専用・外せない）</h2>
+      {mod.lines.length === 0 && <p className="desc">能力が付かなかった。振り直そう</p>}
+      {mod.lines.map((l, i) => (
+        <div key={i} className="mod-line">
+          <span className={l.tier >= 11 ? 'gold' : l.tier >= 6 ? 'good' : ''}>{modText(l)}（{l.tier}/15）</span>
+          <button type="button" className={`small${l.locked ? ' on' : ''}`} onClick={() => store.modLock(mercId, i)}>{l.locked ? '固定中' : '固定'}</button>
+        </div>
+      ))}
+      <button type="button" className="primary" disabled={!!why} onClick={() => store.modReroll(mercId)}>振り直す（改造パーツ{rerollCost(mod)}）</button>
+      {why && <p className="reason">{why}</p>}
+    </div>
   );
 }
 

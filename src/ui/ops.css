@@ -289,3 +289,9 @@
 .ops .rb-side > span { white-space: normal; overflow-wrap: anywhere; }
 .ops .rp-foot .btn { min-width: 90px; white-space: nowrap; }
 .ops .rp-foot .muted { flex: 1; min-width: 0; }
+.ops .pf { display: flex; flex-direction: column; gap: 4px; }
+.ops .rp-wslot, .ops .rp-dslot { border: 2px dashed #5a4a2a; color: #a8905a; background: transparent; font-size: 13px; text-align: center; padding: 4px; }
+.ops .rp-wslot.on, .ops .rp-dslot.on { border-style: solid; border-color: #f2b33d; color: #f2b33d; background: #2a2414; }
+.ops .rp-dslot { font-size: 12px; padding: 3px; }
+.ops .rp-post { overflow-y: auto; }
+.ops .rp-slot { min-height: 56px; }

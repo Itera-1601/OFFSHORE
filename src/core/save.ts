@@ -1,3 +1,4 @@
+import { emptyPosts, startForts } from './fortify';
 import { CHAR } from './characters';
 import { dedupeNames, type Merc } from './people';
 import { addItem, equipDefaults } from './ops/equipment';
@@ -83,6 +84,20 @@ export function loadGame(now: number): GameState {
           // 襲撃の項目（なければ足す）
           s.raidDoneWeek = s.raidDoneWeek ?? null;
           s.raidNight = s.raidNight ?? 0;
+          // 壊れた施設：古い形（時刻）を、修理の残りに直す
+          for (const p of (s.platforms ?? []) as GameState['platforms']) {
+            if (p.facility?.brokenUntil) {
+              if (p.facility.brokenUntil > now) p.facility.repairLeft = 8;
+              delete p.facility.brokenUntil;
+            }
+          }
+          // 防衛兵器と設備（なければ、始めの分を入れる）
+          if (!Array.isArray(s.forts)) {
+            s.forts = [];
+            s.fortSeq = 0;
+            s.posts = emptyPosts();
+            startForts(s as GameState);
+          }
           return s as GameState;
         }
       }

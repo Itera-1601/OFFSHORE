@@ -13,6 +13,7 @@ import {
   hireMerc, isRecruited, makeMerc, trustTier, type Dept, type Merc,
 } from './people';
 import { START_CHARS, START_FAME } from './characters';
+import { emptyPosts, startForts } from './fortify';
 import { WEEK_MS } from './clock';
 import { rng } from './rng';
 import {
@@ -57,12 +58,16 @@ export function createInitialState(now: number): GameState {
     scoutResult: null,
     raidDoneWeek: null,
     raidNight: 0,
+    forts: [],
+    fortSeq: 0,
+    posts: emptyPosts(),
   };
   // 始めの隊員はフリーランスの3人
   s.mercs = START_CHARS.map((id, i) => hireMerc(i + 1, id));
   s.mercSeq = s.mercs.length;
   s.adjutant = s.mercs[0].id;
   s.resources.fame = START_FAME;
+  startForts(s);
   s.missions = [tutorialMission(now)];
   s.missionSeq = 1;
   equipDefaults(s);
@@ -231,7 +236,7 @@ function advance(s: GameState, dtMs: number, at: number) {
   // 工廠以外の生産
   for (const p of s.platforms) {
     if (!p.facility || p.job?.kind === 'upgrade' || p.facility.type === 'arsenal') continue;
-    if ((p.facility.brokenUntil ?? 0) > at) continue;
+    if ((p.facility.repairLeft ?? 0) > 0) continue;
     const def = FACILITY[p.facility.type];
     for (const [k, v] of Object.entries(def.produces ?? {})) {
       const id = k as keyof Resources;
@@ -266,7 +271,7 @@ function advance(s: GameState, dtMs: number, at: number) {
   // 工廠：鋼材と電子部品から弾薬
   for (const p of s.platforms) {
     if (p.facility?.type !== 'arsenal' || p.job?.kind === 'upgrade') continue;
-    if ((p.facility.brokenUntil ?? 0) > at) continue;
+    if ((p.facility.repairLeft ?? 0) > 0) continue;
     const def = FACILITY.arsenal;
     const lv = p.facility.level;
     const out = def.produces!.ammo! * lv * prodH;
@@ -644,7 +649,8 @@ export interface ReportEntry {
 export const dispatchSlots = (s: GameState) => Math.min(4, 1 + levelOf(s, 'helipad'));
 export const dispatchDuration = (m: Mission) => (10 + 5 * m.stars) * 60_000;
 export const busyUnits = (s: GameState) => new Set((s.dispatches ?? []).flatMap((d) => d.squad.map((p) => p.uid)));
-export const busyMercs = (s: GameState) => new Set((s.dispatches ?? []).flatMap((d) => d.crewIds));
+export const busyMercs = (s: GameState) =>
+  new Set([...(s.dispatches ?? []).flatMap((d) => d.crewIds), ...s.platforms.flatMap((p) => p.facility?.repairCrew ?? [])]);
 
 export function dispatchBlocker(s: GameState, m: Mission | undefined, squad: SquadPick[], now: number): string | null {
   const why = sortieBlocker(s, m, squad, now);

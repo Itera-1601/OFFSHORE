@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WEEK_MS } from './clock';
-import { createInitialState } from './game';
+import { createInitialState, tick } from './game';
 import { soldierOf } from './ops/gear';
 import { runSortie } from './ops/sortie';
 import {
@@ -76,7 +76,7 @@ describe('襲撃', () => {
     expect(so.raid!.stockAmmo).toBe(stock - used);
     expect(nextWave(so)).toBe(true);
     expect(so.raid!.wave).toBe(2);
-    expect(so.enemies.some((e) => e.alive)).toBe(true);
+    expect(so.raid!.queue.length + so.enemies.filter((e) => e.alive).length).toBeGreaterThan(0);
   });
 
   it('瀕死の隊員は下げれば重傷、救護所はキットでHPを半分まで戻す', () => {
@@ -94,7 +94,7 @@ describe('襲撃', () => {
     expect(summary.injured).toContain(so.allies[1].name);
     expect(state.resources.medkit).toBe(s.resources.medkit - 1);
     expect(summary.broken).toBe(true);
-    const target = state.platforms.find((p) => (p.facility?.brokenUntil ?? 0) > T0);
+    const target = state.platforms.find((p) => (p.facility?.repairLeft ?? 0) > 0);
     expect(target).toBeDefined();
     expect(state.raidDoneWeek).toBe(8);
   });
@@ -117,9 +117,10 @@ describe('襲撃', () => {
   it('壊れた施設は直るまで生産しない', () => {
     const s = atRaidWeek();
     const rig = s.platforms.find((p) => p.facility?.type === 'rig')!;
-    rig.facility!.brokenUntil = T0 + 2 * WEEK_MS;
-    const so = createRaid(s, picksOf(s), T0);
-    expect(so.raid!.night).toBe(1);
+    rig.facility!.repairLeft = 8;
+    const a = tick(structuredClone(s), s.lastTick + WEEK_MS);
+    const b = tick(structuredClone({ ...s, platforms: s.platforms.map((p) => (p === rig ? { ...p, facility: { ...p.facility!, repairLeft: 0 } } : p)) }), s.lastTick + WEEK_MS);
+    expect(b.resources.steel).toBeGreaterThan(a.resources.steel);
   });
 
   it('勝つとウェーブの数だけ改造パーツと名声が入る', () => {
