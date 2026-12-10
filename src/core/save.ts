@@ -78,6 +78,9 @@ export function loadGame(now: number): GameState {
             resetNotice = true;
             return fresh;
           }
+          // 襲撃の項目（なければ足す）
+          s.raidDoneWeek = s.raidDoneWeek ?? null;
+          s.raidNight = s.raidNight ?? 0;
           return s as GameState;
         }
       }

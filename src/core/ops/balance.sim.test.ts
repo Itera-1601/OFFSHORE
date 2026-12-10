@@ -76,3 +76,62 @@ describe.skipIf(!(globalThis as { process?: { env: Record<string, string | undef
     }
   });
 });
+
+// ───────── 襲撃 ─────────
+import { applyRaid, autoPicks, createRaid, nextWave, pullBack, stationHeal, supplyAll } from '../raid';
+import { soldierOf } from './gear';
+import { hireMerc as hire2 } from '../people';
+
+function raidTrial(make: () => GameState, night: number, n: number) {
+  let win = 0;
+  let waves = 0;
+  let dead = 0;
+  let ammo = 0;
+  let kits = 0;
+  for (let i = 0; i < n; i++) {
+    const g = make();
+    g.week = night * 8;
+    g.resources.ammo = 6000;
+    g.resources.medkit = 20;
+    const picks = autoPicks(g, g.mercs.map((m) => m.id), (id) => soldierOf(g.mercs.find((m) => m.id === id)!).power);
+    const so = createRaid(g, picks, T0 + i * 7);
+    so.r = ((seed) => { let x = seed; return { ...so.r, next: () => ((x = (x * 1103515245 + 12345) % 2147483648) / 2147483648) }; })(i * 9973 + night);
+    for (let k = 0; k < 10 && !so.outcome; k++) {
+      runSortie(so, so.t + 600);
+      if (so.raid!.phase === 'break') {
+        for (const id of [...so.raid!.critical]) pullBack(so, id);
+        for (const a of so.allies) stationHeal(so, a.id);
+        supplyAll(so);
+        if (!nextWave(so)) so.outcome = 'retreat';
+      }
+    }
+    const { summary } = applyRaid(g, so, T0);
+    if (summary.result === 'win') win++;
+    waves += summary.wavesCleared;
+    dead += summary.dead.length;
+    ammo += summary.ammoUsed;
+    kits += summary.kitsUsed;
+  }
+  return `勝率 ${Math.round((win / n) * 100)}%・撃退 ${(waves / n).toFixed(1)}波・戦死 ${(dead / n).toFixed(2)}・弾 ${Math.round(ammo / n)}発・キット ${(kits / n).toFixed(1)}`;
+}
+
+/** 6人（始めの4人＋★2を2人） */
+function six(): GameState {
+  const g = createInitialState(T0);
+  for (const id of ['dubois', 'garnier']) {
+    const m = hire2(g.mercs.length + 10, id);
+    m.gear = { weapon: START_GUN[CHAR[id].gun], pack: 'pack_s' };
+    g.mercs.push(m);
+  }
+  return g;
+}
+
+describe.skipIf(!(globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.SIM)('襲撃のバランス', () => {
+  it('夜ごとに、始めの4人と6人で比べる', () => {
+    const N = 30;
+    for (const night of [1, 2, 3]) {
+      console.log(`第${night}夜 4人  ${raidTrial(() => createInitialState(T0), night, N)}`);
+      console.log(`第${night}夜 6人  ${raidTrial(six, night, N)}`);
+    }
+  });
+});

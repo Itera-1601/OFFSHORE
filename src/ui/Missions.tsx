@@ -6,6 +6,7 @@ import { store, type Snapshot } from '../store';
 import { fmtNum, resColor, resName } from './format';
 import { REST_PROD_MUL, REST_REPAIR_MUL, weeksLeft } from '../core/clock';
 import { salaryOf } from '../core/calendar';
+import { raidDue } from '../core/raid';
 
 const stars = (n: number) => '★'.repeat(n) + '☆'.repeat(Math.max(0, 5 - n));
 
@@ -87,7 +88,7 @@ export function MissionsView({ snap }: { snap: Snapshot }) {
                 <li key={n.id} className="desc">{n.text}</li>
               ))}
             </ul>
-            <button type="button" className="rest" onClick={() => store.restWeek()}>
+            <button type="button" className="rest" disabled={raidDue(game)} onClick={() => store.restWeek()}>
               <b>1週休む</b>
               <small className="good">疲労 大きく回復</small>
               <small className="good">生産 ×{REST_PROD_MUL}・修理 ×{REST_REPAIR_MUL}</small>

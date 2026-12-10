@@ -14,6 +14,8 @@ import { GearView } from './Gear';
 import { fmtDuration, fmtNum, fmtTime, resColor, resName, signed } from './format';
 import { PER_WEEK, dateOf, weeksToRaid } from '../core/clock';
 import { salaryOf } from '../core/calendar';
+import { RAID_NOTICE_WEEKS, raidDue, raidNoticeOn } from '../core/raid';
+import { RaidNotice } from './Raid';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'base', label: '本部' },
@@ -71,7 +73,11 @@ function TopBar({ game }: { game: GameState }) {
   return (
     <header className="topbar">
       <span className="chip date">{dateOf(game.week).label}</span>
-      <span className="chip raid">襲撃まで <b>{weeksToRaid(game.week)}</b>週</span>
+      {raidDue(game) ? (
+        <span className="chip raid hot">襲撃の夜</span>
+      ) : (
+        <span className={`chip raid${weeksToRaid(game.week) <= RAID_NOTICE_WEEKS ? ' hot' : ''}`}>襲撃まで <b>{weeksToRaid(game.week)}</b>週</span>
+      )}
       {RESOURCES.filter((r) => TOP.includes(r.id)).map((r) => {
         const v = game.resources[r.id];
         const full = v >= capOf(game, r.id);
@@ -134,6 +140,7 @@ function HqView({ game, now }: { game: GameState; now: number }) {
   return (
     <>
       <section className="center">
+        {raidNoticeOn(game) && <RaidNotice game={game} />}
         <div className="center-head">
           <h2>本部の施設</h2>
           <small>工事 {activeJobs(game)} / {BUILD_SLOTS} 件・司令部 Lv{hqLevel(game)}（ほかの施設のレベル上限）</small>

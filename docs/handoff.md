@@ -1,6 +1,6 @@
 # 申し送り
 
-最終更新：2026-12-11（研究を作った）
+最終更新：2026-12-11（襲撃を作った）
 
 ## 今の状況
 - 「ゲームに目的がない」という問題から、艦これ・ニケ・7 Days to Die を参考に、ゲームの輪を作り直す相談をしている
@@ -23,8 +23,8 @@
 1. 暦：済み（12/10）。モックは design/calendar-mock.html
 2. 隊員の作り直しとスカウト：済み（12/11）。spec/characters.md
 3. 研究と副官：済み（12/11）。spec/research.md
-4. 襲撃（ops/sortie.ts を土台に。古い battle.ts・defense.ts を片づける）← 今ここ。案は spec/raid.md、モックは design/raid-mock.html。返事待ち
-5. 防衛兵器と設備
+4. 襲撃：済み（12/11）。spec/raid.md。古い battle.ts・defense.ts の片づけは残っている
+5. 防衛兵器と設備 ← 次はここ（修理の隊員の割り当ても、ここで作る）
 6. 改造
 1・2・4 は作る前にモックを見せる。その他の未決は spec/scout-research-raid.md の「未決」にある
 

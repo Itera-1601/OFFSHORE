@@ -64,7 +64,7 @@ export function endWeek(prev: GameState, opts: { rest?: boolean; base?: Resource
 
   s.week += 1;
   const toRaid = weeksToRaid(s.week);
-  if (toRaid === 8) events.push('襲撃の週（襲撃はまだ準備中）');
+  if (toRaid === 8) events.push('襲撃の夜。本部から持ち場を決めて迎え撃つ');
   else events.push(`襲撃まで あと${toRaid}週`);
 
   const delta: Partial<Resources> = {};

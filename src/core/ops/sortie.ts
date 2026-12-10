@@ -230,7 +230,44 @@ export interface Sortie {
   outcome: null | 'win' | 'lose' | 'retreat';
   areaAnnounced: number;
   fireMode: FireMode;
+  /** 襲撃のときだけ付く */
+  raid?: RaidState;
 }
+
+/** 襲撃の戦い（基地を守る）。持ち場から動かず、ウェーブごとに敵が海から上がってくる */
+export interface RaidState {
+  night: number;
+  big: boolean;
+  waves: number;
+  /** 今のウェーブ（1から） */
+  wave: number;
+  /** battle＝戦っている、break＝ウェーブの合間 */
+  phase: 'battle' | 'break';
+  wavesCleared: number;
+  /** 狙われた施設の名前とHP */
+  targetName: string;
+  baseHp: number;
+  baseMax: number;
+  /** 隊員ごとの持ち場の位置（ally の id → 位置） */
+  spots: Record<number, { x: number; y: number; post: string }>;
+  /** 瀕死（次に倒れたら戦死）の隊員（ally の id） */
+  critical: number[];
+  /** 合間に下げた隊員（ally の id）。重傷になる */
+  pulled: number[];
+  /** 倉庫に残っている弾（発）とキット。合間の補給・救護所で使う */
+  stockAmmo: number;
+  stockKits: number;
+  /** 救護所で使ったキット */
+  stationKits: number;
+  /** 控え（隊員の id） */
+  reserve: number[];
+  trait: string;
+}
+
+/** 基地の線（ここまで来た敵は施設を壊す） */
+export const RAID_BASE_X = 70;
+/** 海との境 */
+export const RAID_SHORE_X = 600;
 
 export interface SquadChoice {
   mercId: number;
@@ -302,11 +339,11 @@ export const squadTaken = (so: Sortie) => so.allies.reduce((a, f) => ({
 export const gunOf = (f: Fighter): GunId => (f.sidearm ? 'hg' : f.gun);
 /** その武器が使う弾（拳銃は拳銃弾、ほかは主武器の弾） */
 
-export function createSortie(s: GameState, m: Mission, picks: SquadChoice[], now = Date.now()): Sortie {
+export function createSortie(s: GameState, m: Mission, picks: SquadChoice[], now = Date.now(), maxSquad = MAX_SQUAD): Sortie {
   const r = rng(m.seed ^ 0x51de);
   let ammoLeft = Math.floor(s.resources.ammo);
   let kitsLeft = Math.floor(s.resources.medkit ?? 0);
-  const allies: Fighter[] = picks.slice(0, MAX_SQUAD).map((p, i) => {
+  const allies: Fighter[] = picks.slice(0, maxSquad).map((p, i) => {
     const merc = s.mercs.find((x) => x.id === p.mercId)!;
     const st = soldierOf(merc);
     const w = weaponOf(merc);
@@ -318,7 +355,7 @@ export function createSortie(s: GameState, m: Mission, picks: SquadChoice[], now
     const apt = aptOf(merc) === w.type;
     const fatigue = tierOf(fatigueOf(s, merc, now));
     const fm = FATIGUE_MUL[fatigue];
-    const f = blank(i + 1, 'ally', merc.name, w.type, 140 - (i % 2) * 30, LANES[i], bs.hp, st.power, bs.acc * w.acc * (apt ? APT_BONUS.acc : 1) * fm.acc, bs.speed * ar.speed * pk.speed * (at?.speed ?? 1) * fm.speed);
+    const f = blank(i + 1, 'ally', merc.name, w.type, 140 - (i % 2) * 30, LANES[i % LANES.length], bs.hp, st.power, bs.acc * w.acc * (apt ? APT_BONUS.acc : 1) * fm.acc, bs.speed * ar.speed * pk.speed * (at?.speed ?? 1) * fm.speed);
     const ammo = Math.min(p.load.ammo, Math.floor(ammoLeft / sp.mag));
     ammoLeft -= ammo * sp.mag;
     const pistol = Math.min(p.load.pistol, Math.floor(ammoLeft / GUNS.hg.mag));
@@ -400,6 +437,19 @@ export function createSortie(s: GameState, m: Mission, picks: SquadChoice[], now
     else if (a.fatigue === 'tired') say(so, a.id, '（疲れが抜けていない）');
   }
   return so;
+}
+
+/** 敵を1人作る（襲撃のウェーブで使う） */
+export function makeEnemy(id: number, kind: EnemyKind, stars: number, x: number, y: number, r: Rng, gunPick?: GunId): Fighter {
+  const gruntGuns: GunId[] = stars >= 3 ? ['ar', 'ar', 'smg', 'sg', 'smg'] : ['ar', 'smg', 'hg', 'hg', 'sg'];
+  const gun: GunId = gunPick ?? (kind === 'boss' ? 'mg' : kind === 'elite' ? r.pick(['mg', 'sr'] as GunId[]) : r.pick(gruntGuns));
+  const power = kind === 'boss' ? 45 + stars * 8 : kind === 'elite' ? 38 + stars * 7 : 24 + stars * 5;
+  const hp = kind === 'boss' ? 260 + stars * 70 : kind === 'elite' ? 80 + stars * 18 : 22 + stars * 5;
+  const name = kind === 'boss' ? '敵の指揮官' : kind === 'elite' ? (gun === 'mg' ? '機関銃手' : '狙撃手') : r.pick(GRUNT_NAMES);
+  const e = blank(id, 'enemy', name, gun, x, y, hp, power, 0.45 + power / 100, 40);
+  const rusher = kind === 'grunt' && r.next() < 0.7;
+  Object.assign(e, { kind, rusher, speed: rusher ? 65 : 40, awake: true });
+  return e;
 }
 
 // ───────── 敵の増援（長引くほど増える） ─────────
@@ -506,6 +556,7 @@ export function rescuerFor(so: Sortie, downedId: number): Fighter | null {
 export function rescueBlocker(so: Sortie, downedId: number): string | null {
   const d = so.allies.find((x) => x.id === downedId);
   if (!d || so.outcome) return '選べない';
+  if (so.raid) return '合間に下げる';
   if (d.state !== 'down') return '瀕死ではない';
   if (so.allies.some((x) => x.rescueOf === downedId)) return 'もう向かっている';
   if (!rescuerFor(so, downedId)) return '助けに行ける仲間がいない';
@@ -513,6 +564,7 @@ export function rescueBlocker(so: Sortie, downedId: number): string | null {
 }
 
 export function rescue(so: Sortie, downedId: number): boolean {
+  if (so.raid) return false;
   if (rescueBlocker(so, downedId)) return false;
   const h = rescuerFor(so, downedId)!;
   h.state = 'rescuing';
@@ -709,6 +761,8 @@ function fire(so: Sortie, u: Fighter) {
   so.events.push({ kind: 'hit' });
   // 味方が撃たれた
   if (target.state === 'down') {
+    // 襲撃では、倒れた隊員は持ち場の陰で伏せている（とどめは刺されない）
+    if (so.raid) return;
     if (r.next() < FATAL_CHANCE) {
       target.state = 'dead';
       target.hp = 0;
@@ -730,12 +784,24 @@ function fire(so: Sortie, u: Fighter) {
       if (carried) carried.carriedBy = null;
     }
     target.hp = 0;
-    target.state = 'down';
     target.rescueOf = null;
-    target.downUntil = so.t + DOWN_SEC;
     so.events.push({ kind: 'down' });
-    say(so, target.id, `やられた……！ 救出を！（${DOWN_SEC}秒）`, true);
     so.slowUntil = so.t + 2.5;
+    if (so.raid) {
+      // 襲撃：瀕死のまま出た隊員がまた倒れると戦死。そうでなければウェーブの終わりまで伏せている
+      if (so.raid.critical.includes(target.id)) {
+        target.state = 'dead';
+        say(so, target.id, `（${target.name}の応答が途絶えた……）`, true);
+      } else {
+        target.state = 'down';
+        target.downUntil = Infinity;
+        say(so, target.id, 'やられた……！ 合間に下げてくれ', true);
+      }
+      return;
+    }
+    target.state = 'down';
+    target.downUntil = so.t + DOWN_SEC;
+    say(so, target.id, `やられた……！ 救出を！（${DOWN_SEC}秒）`, true);
   } else if (!target.lowWarned && target.hp < target.maxHp * 0.35) {
     target.lowWarned = true;
     say(so, target.id, 'もう持たない！', true);
@@ -801,6 +867,10 @@ function moveToward(f: Fighter, x: number, y: number, speed: number, dt: number,
 
 export function step(so: Sortie, dt = DT) {
   if (so.outcome) return;
+  if (so.raid) {
+    raidStep(so, so.raid, dt);
+    return;
+  }
   so.t += dt;
   so.fx = so.fx.filter((f) => so.t - f.t < 0.7);
   so.pops = so.pops.filter((p) => so.t - p.t < 1.2);
@@ -916,8 +986,83 @@ export function step(so: Sortie, dt = DT) {
   else if (!so.allies.some(isFighting)) so.outcome = 'lose';
 }
 
+// ───────── 襲撃の戦い ─────────
+
+function raidStep(so: Sortie, rd: RaidState, dt: number) {
+  if (rd.phase !== 'battle') return;
+  so.t += dt;
+  so.fx = so.fx.filter((f) => so.t - f.t < 0.7);
+  so.pops = so.pops.filter((p) => so.t - p.t < 1.2);
+  // 味方は持ち場へ（土嚢の陰）
+  for (const a of so.allies) {
+    if (a.state !== 'fight' && a.state !== 'hide') {
+      a.inCover = false;
+      continue;
+    }
+    const spot = rd.spots[a.id];
+    if (!spot) continue;
+    const arrived = moveToward(a, spot.x, spot.y, a.speed * 1.5, dt);
+    a.inCover = arrived;
+    a.moving = !arrived;
+  }
+  // 敵：突撃する雑兵は味方の手前まで、突破役は基地まで進む
+  const fighting = so.allies.filter(isFighting);
+  const nearest = fighting.length ? Math.max(...fighting.map((a) => a.x)) : RAID_BASE_X;
+  for (const e of so.enemies) {
+    if (!e.alive) continue;
+    if (e.reinf) {
+      // 突破役（reinf を流用）：基地へまっすぐ
+      if (e.x > RAID_BASE_X + 20) {
+        e.moving = true;
+        moveToward(e, RAID_BASE_X + 10, e.y, e.speed, dt);
+      } else {
+        e.moving = false;
+        rd.baseHp = Math.max(0, rd.baseHp - (e.kind === 'grunt' ? 5 : 10) * dt);
+      }
+      continue;
+    }
+    if (!e.rusher) {
+      // 撃ち合う敵は岸まで上がって撃つ
+      if (e.x > RAID_SHORE_X + 40) moveToward(e, RAID_SHORE_X + 30, e.y, e.speed, dt);
+      continue;
+    }
+    const stop = 90 + (e.id % 5) * 20;
+    if (e.x - nearest > stop) {
+      e.moving = true;
+      moveToward(e, e.x - 40, e.y, e.speed, dt);
+    } else e.moving = false;
+  }
+  for (const u of [...so.allies, ...so.enemies]) {
+    if (!canShoot(u)) continue;
+    u.cool -= dt;
+    if (u.cool <= 0) fire(so, u);
+  }
+  if (rd.baseHp <= 0) {
+    so.outcome = 'lose';
+    return;
+  }
+  if (!so.allies.some(isFighting)) {
+    so.outcome = 'lose';
+    return;
+  }
+  if (so.enemies.every((e) => !e.alive)) {
+    rd.wavesCleared = rd.wave;
+    // 倒れていた隊員は瀕死になる（下げずに次へ出して、また倒れると戦死）
+    for (const a of so.allies) {
+      if (a.state === 'down') {
+        a.state = 'fight';
+        a.hp = Math.max(1, Math.round(a.maxHp * 0.1));
+        a.downUntil = 0;
+        if (!rd.critical.includes(a.id)) rd.critical.push(a.id);
+      }
+    }
+    if (rd.wave >= rd.waves) so.outcome = 'win';
+    else rd.phase = 'break';
+  }
+}
+
 export function runSortie(so: Sortie, maxSec = 900, onTick?: (so: Sortie) => void) {
-  while (!so.outcome && so.t < maxSec) {
+  while (!so.outcome && so.t < maxSec && so.raid?.phase !== 'break') {
     step(so);
     onTick?.(so);
     so.events.length = 0;

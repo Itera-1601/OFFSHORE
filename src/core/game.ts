@@ -55,6 +55,8 @@ export function createInitialState(now: number): GameState {
     weekReport: null,
     adjutant: null,
     scoutResult: null,
+    raidDoneWeek: null,
+    raidNight: 0,
   };
   // 始めの隊員はフリーランスの3人
   s.mercs = START_CHARS.map((id, i) => hireMerc(i + 1, id));
@@ -229,6 +231,7 @@ function advance(s: GameState, dtMs: number, at: number) {
   // 工廠以外の生産
   for (const p of s.platforms) {
     if (!p.facility || p.job?.kind === 'upgrade' || p.facility.type === 'arsenal') continue;
+    if ((p.facility.brokenUntil ?? 0) > at) continue;
     const def = FACILITY[p.facility.type];
     for (const [k, v] of Object.entries(def.produces ?? {})) {
       const id = k as keyof Resources;
@@ -263,6 +266,7 @@ function advance(s: GameState, dtMs: number, at: number) {
   // 工廠：鋼材と電子部品から弾薬
   for (const p of s.platforms) {
     if (p.facility?.type !== 'arsenal' || p.job?.kind === 'upgrade') continue;
+    if ((p.facility.brokenUntil ?? 0) > at) continue;
     const def = FACILITY.arsenal;
     const lv = p.facility.level;
     const out = def.produces!.ammo! * lv * prodH;

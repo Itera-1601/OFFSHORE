@@ -5,11 +5,15 @@ import {
 import { createDefense, defenseSetup } from './core/defense';
 import { closeWeekReport, endWeek } from './core/calendar';
 import { resolveScout, scout, setAdjutant, type ScoutOutcome } from './core/scout';
+import {
+  POST, POST_SLOTS, applyRaid, autoPicks, createRaid, nextWave, pullBack, raidDue, raidPrepBlocker, stationHeal, supply, supplyAll,
+  type PostId, type RaidPick, type RaidSummary,
+} from './core/raid';
 import { research, type ResearchSize } from './core/research';
 import type { ItemDef } from './core/ops/equipment';
 import {
   MIN_SORTIE_HP, applyBattle, applyDefense, assignDept, buildDefense, busyUnits, crewAtkMult, crewFor, markReportsRead,
-  raidDue, setAnalysisTarget, startDispatch, upgradeDefense, createInitialState, fastForward, levelOf, resolveRecon, sortieBlocker,
+  setAnalysisTarget, startDispatch, upgradeDefense, createInitialState, fastForward, levelOf, resolveRecon, sortieBlocker,
   squadLimit, startBuild, startExpand, startProduction, startUpgrade,
   type BattleSummary, type Result, type SquadPick,
 } from './core/game';
@@ -48,6 +52,9 @@ export interface UIState {
   opPrep: { missionId: number; picks: SquadChoice[] } | null;
   opSel: number | null;
   opSummary: SortieSummary | null;
+  /** 襲撃：持ち場を決めている */
+  raidPrep: { picks: RaidPick[] } | null;
+  raidSummary: RaidSummary | null;
 }
 
 export interface Snapshot {
@@ -63,7 +70,7 @@ type Listener = () => void;
 
 const initialUI = (): UIState => ({
   selected: null, tab: 'base', toast: null, missionId: null, squad: [], mode: 'base', speed: 1, result: null,
-  screen: 'title', hasSave: false, deploySel: null,
+  screen: 'title', hasSave: false, deploySel: null, raidPrep: null, raidSummary: null,
   opPrep: null, opSel: null, opSummary: null,
 });
 
@@ -193,6 +200,10 @@ class Store {
   /** 1週休む */
   restWeek() {
     if (this.snap.game.weekReport) return;
+    if (raidDue(this.snap.game)) {
+      this.toast('襲撃の夜。先に本部で迎え撃つ', true);
+      return;
+    }
     this.setGame(endWeek(this.snap.game, { rest: true }));
     this.save();
   }
@@ -600,6 +611,10 @@ class Store {
 
   opPrepare(missionId: number) {
     const g = this.snap.game;
+    if (raidDue(g)) {
+      this.toast('襲撃の夜。先に本部で迎え撃つ', true);
+      return;
+    }
     const cands = candidates(g, this.clock(), busyMercs(g))
       // 疲れている隊員は後回しにする
       .map((m) => ({ m, p: soldierOf(m).power * FATIGUE_MUL[tierOf(fatigueOf(g, m, this.clock()))].acc }))
@@ -688,6 +703,84 @@ class Store {
     }
   }
 
+  // ---------- 襲撃 ----------
+  /** 持ち場を決める画面を開く（出せる隊員を、武器の立ち位置の持ち場へ自動で置く） */
+  raidOpen() {
+    const g = this.snap.game;
+    if (!raidDue(g)) return;
+    const ids = candidates(g, this.clock(), busyMercs(g)).map((m) => m.id);
+    const picks = autoPicks(g, ids, (id) => soldierOf(g.mercs.find((m) => m.id === id)!).power);
+    this.setUI({ mode: 'op', raidPrep: { picks }, raidSummary: null, opSel: null, speed: 1 });
+  }
+
+  /** 隊員を持ち場に置く／外す。post が null なら外す */
+  raidAssign(mercId: number, post: PostId | null) {
+    const prep = this.snap.ui.raidPrep;
+    if (!prep) return;
+    let picks = prep.picks.filter((p) => p.mercId !== mercId);
+    if (post) {
+      if (picks.filter((p) => p.post === post).length >= POST_SLOTS) {
+        this.toast(`${POST[post].name}は${POST_SLOTS}人まで`, true);
+        return;
+      }
+      picks = [...picks, { mercId, post }];
+    }
+    this.setUI({ raidPrep: { picks } });
+  }
+
+  raidCancel() {
+    this.setUI({ mode: 'base', raidPrep: null, tab: 'base' });
+  }
+
+  raidStart() {
+    const prep = this.snap.ui.raidPrep;
+    const g = this.snap.game;
+    if (!prep) return;
+    const why = raidPrepBlocker(g, prep.picks);
+    if (why) {
+      this.toast(why, true);
+      return;
+    }
+    this.snap = { ...this.snap, so: createRaid(g, prep.picks, this.clock()) };
+    this.setUI({ raidPrep: null, opSel: null });
+  }
+
+  raidAct(kind: 'pull' | 'heal' | 'supply', allyId: number) {
+    const so = this.snap.so;
+    if (!so) return;
+    const ok = kind === 'pull' ? pullBack(so, allyId) : kind === 'heal' ? stationHeal(so, allyId) : supply(so, allyId) > 0;
+    if (!ok) this.toast(kind === 'heal' ? '救護所を使えない' : kind === 'supply' ? '補給できない' : '下げられない', true);
+    this.bump();
+  }
+
+  raidSupplyAll() {
+    const so = this.snap.so;
+    if (!so) return;
+    if (supplyAll(so) <= 0) this.toast('補給するものがない', true);
+    this.bump();
+  }
+
+  raidNext() {
+    const so = this.snap.so;
+    if (!so) return;
+    if (!nextWave(so)) this.toast('持ち場に誰もいない', true);
+    this.bump();
+  }
+
+  private raidFinish() {
+    const so = this.snap.so;
+    if (!so?.raid || this.snap.ui.raidSummary) return;
+    const { state, summary } = applyRaid(this.snap.game, so, this.clock());
+    this.setGame(state);
+    this.save();
+    this.setUI({ raidSummary: summary });
+  }
+
+  raidClose() {
+    this.snap = { ...this.snap, so: null };
+    this.setUI({ mode: 'base', tab: 'base', raidSummary: null });
+  }
+
   opCancel() {
     this.setUI({ mode: 'base', opPrep: null, tab: 'missions' });
   }
@@ -759,12 +852,21 @@ class Store {
   soRetreat() {
     const so = this.snap.so;
     if (!so) return;
+    if (so.raid) {
+      so.outcome = 'retreat';
+      this.raidFinish();
+      return;
+    }
     retreatSortie(so);
     this.soFinish();
   }
 
   private soFinish() {
     const so = this.snap.so;
+    if (so?.raid) {
+      this.raidFinish();
+      return;
+    }
     if (!so || this.snap.ui.opSummary) return;
     const g = this.snap.game;
     const m = g.missions.find((x) => x.id === so.missionId);
@@ -786,9 +888,10 @@ class Store {
     const so = this.snap.so;
     if (!so || this.snap.ui.mode !== 'op') return;
     if (so.outcome) {
-      if (!this.snap.ui.opSummary) this.soFinish();
+      if (!this.snap.ui.opSummary && !this.snap.ui.raidSummary) this.soFinish();
       return;
     }
+    if (so.raid?.phase === 'break') return;
     // 誰かが倒れた直後は少しゆっくりにする
     const speed = so.slowUntil > so.t ? Math.min(this.snap.ui.speed, 0.4) : this.snap.ui.speed;
     this.skAcc += speed;
@@ -825,3 +928,6 @@ export function startLoop() {
   });
   window.addEventListener('pagehide', () => store.save());
 }
+
+// 開発中だけ、ブラウザのコンソールから触れるようにする（スクショ確認用）
+if (import.meta.env.DEV) (globalThis as unknown as { __offshore: Store }).__offshore = store;

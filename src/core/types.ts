@@ -5,7 +5,7 @@ import type { Mission } from './missions';
 import type { Merc } from './people';
 import type { Dispatch, ReportEntry } from './game';
 
-export type ResourceId = 'funds' | 'fuel' | 'steel' | 'electronics' | 'food' | 'ammo' | 'medkit' | 'fame' | 'rare';
+export type ResourceId = 'funds' | 'fuel' | 'steel' | 'electronics' | 'food' | 'ammo' | 'medkit' | 'fame' | 'parts' | 'rare';
 export type Resources = Record<ResourceId, number>;
 
 export interface ResourceDef {
@@ -54,7 +54,7 @@ export interface DefenseSlot {
 export interface Platform {
   q: number;
   r: number;
-  facility?: { type: FacilityId; level: number };
+  facility?: { type: FacilityId; level: number; /** 襲撃で壊れて、直るまで生産しない（時刻） */ brokenUntil?: number };
   job?: Job;
   defenses?: DefenseSlot[]; // 砲座（最大2）
 }
@@ -130,8 +130,13 @@ export interface GameState {
   adjutant: number | null;
   /** スカウトで被ったとき、選ぶまで置いておく */
   scoutResult: { charId: string; dupOf: number } | null;
+  // 襲撃
+  /** 迎え撃った週（同じ週に2回は来ない） */
+  raidDoneWeek: number | null;
+  /** 迎え撃った夜の数 */
+  raidNight: number;
 }
 
 export const emptyResources = (): Resources => ({
-  funds: 0, fuel: 0, steel: 0, electronics: 0, food: 0, ammo: 0, medkit: 0, fame: 0, rare: 0,
+  funds: 0, fuel: 0, steel: 0, electronics: 0, food: 0, ammo: 0, medkit: 0, fame: 0, parts: 0, rare: 0,
 });

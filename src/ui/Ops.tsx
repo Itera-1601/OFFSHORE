@@ -1,4 +1,5 @@
 import type { Merc } from '../core/people';
+import { RaidBreak, RaidPrep, RaidResult } from './Raid';
 import { fmtTime } from './format';
 import './ops.css';
 import { useEffect, useRef, useState } from 'react';
@@ -8,7 +9,7 @@ import { GUNS, ROLE_OF, aptOf, soldierOf, type GunId } from '../core/ops/gear';
 import { FATIGUE_COLOR, FATIGUE_NAME, fatigueOf, freshIn, tierOf } from '../core/ops/fatigue';
 import { ITEM, SLOT_NAME, armorOf, attachOf, magSpecOf, packOf, weaponOf } from '../core/ops/equipment';
 import {
-  AREAS, AREA_NAME, AREA_W, FIRE_MODE, FIRE_MODES, MEDKIT_WEIGHT, OBJECTIVE_DESC, OBJECTIVE_NAME, STATE_NAME, WORLD_H, WORLD_W,
+  AREAS, AREA_NAME, AREA_W, RAID_BASE_X, RAID_SHORE_X, FIRE_MODE, FIRE_MODES, MEDKIT_WEIGHT, OBJECTIVE_DESC, OBJECTIVE_NAME, STATE_NAME, WORLD_H, WORLD_W,
   PISTOL_WEIGHT, candidates, gunOf, loadBlocker, loadRounds, loadWeight, pistolRoundsLeft, roundsLeft, switchBlocker, healBlocker, hideBlocker, objectiveOf, rescueBlocker, type Fighter, type Sortie,
 } from '../core/ops/sortie';
 import { store, type Snapshot } from '../store';
@@ -21,8 +22,9 @@ export function OpsScreen({ snap }: { snap: Snapshot }) {
   const { ui, so } = snap;
   return (
     <div className="ops">
-      {ui.opPrep ? <Prep snap={snap} /> : so ? <Battle so={so} snap={snap} /> : null}
+      {ui.raidPrep ? <RaidPrep snap={snap} /> : ui.opPrep ? <Prep snap={snap} /> : so?.raid?.phase === 'break' && !so.outcome ? <RaidBreak so={so} snap={snap} /> : so ? <Battle so={so} snap={snap} /> : null}
       {ui.opSummary && <Summary snap={snap} />}
+      {ui.raidSummary && <RaidResult snap={snap} />}
     </div>
   );
 }
@@ -312,7 +314,8 @@ function Battle({ so, snap }: { so: Sortie; snap: Snapshot }) {
   const ui = snap.ui;
   const [muted, setMutedState] = useState(isMuted());
   const vw = viewWidth();
-  const camX = Math.max(0, Math.min(WORLD_W - vw, so.squadX - vw * 0.32));
+  const rd = so.raid;
+  const camX = rd ? 0 : Math.max(0, Math.min(WORLD_W - vw, so.squadX - vw * 0.32));
   const sel = so.allies.find((a) => a.id === ui.opSel) ?? null;
   const hideWhy = sel ? hideBlocker(so, sel.id) : '隊員を選ぶ';
   const healWhy = sel ? healBlocker(so, sel.id) : '隊員を選ぶ';
@@ -325,15 +328,25 @@ function Battle({ so, snap }: { so: Sortie; snap: Snapshot }) {
   return (
     <>
       <div className="opbar">
-        <div className="grow" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span className="sub">{so.title}／{so.place}</span>
-          <div className="prog" aria-label={`進み具合 ${Math.round(progress * 100)}%`}>
-            {AREA_NAME.map((n, i) => <span key={i} className={so.area >= i ? 'on' : ''}>{n}</span>)}
-            <i style={{ left: `${progress * 100}%` }} />
+        {rd ? (
+          <div className="grow raidhead">
+            <b className="amber">ウェーブ {rd.wave} / {rd.waves}</b>
+            <span className="gauge" aria-label={`${rd.targetName} ${Math.round((rd.baseHp / rd.baseMax) * 100)}%`}>
+              <span className="gl">{rd.targetName}</span>
+              <span className="gb"><span style={{ width: `${(rd.baseHp / rd.baseMax) * 100}%`, background: '#e2553f' }} /></span>
+            </span>
           </div>
-        </div>
+        ) : (
+          <div className="grow" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span className="sub">{so.title}／{so.place}</span>
+            <div className="prog" aria-label={`進み具合 ${Math.round(progress * 100)}%`}>
+              {AREA_NAME.map((n, i) => <span key={i} className={so.area >= i ? 'on' : ''}>{n}</span>)}
+              <i style={{ left: `${progress * 100}%` }} />
+            </div>
+          </div>
+        )}
         <span className="stat">撃破 <b className="amber">{so.kills}</b></span>
-        {so.enemies.some((e) => e.kind === 'boss' && e.alive) && (
+        {!rd && so.enemies.some((e) => e.kind === 'boss' && e.alive) && (
           <span className="stat" style={{ color: so.reinfWaves > 0 || so.nextReinf - so.t < 20 ? '#ff6b5b' : undefined }}>
             増援 <b>{Math.max(0, Math.ceil(so.nextReinf - so.t))}</b>秒
           </span>
@@ -351,7 +364,13 @@ function Battle({ so, snap }: { so: Sortie; snap: Snapshot }) {
 
       <div className="world" style={{ height: WORLD_H }}>
         <div className="layer" style={{ width: WORLD_W, height: WORLD_H, transform: `translateX(${-camX}px)` }}>
-          {Array.from({ length: AREAS }, (_, i) => (
+          {rd ? (
+            <>
+              <div className="area" style={{ left: 0, width: RAID_SHORE_X, background: '#4a5058' }}><span className="aname">本部</span></div>
+              <div className="area raidsea" style={{ left: RAID_SHORE_X, width: AREA_W - RAID_SHORE_X }}><span className="aname">海</span></div>
+              <div className="raidbase" style={{ left: 4, width: RAID_BASE_X - 8 }}>{rd.targetName}</div>
+            </>
+          ) : Array.from({ length: AREAS }, (_, i) => (
             <div key={i} className="area" style={{ left: i * AREA_W, width: AREA_W, background: AREA_BG[i] }}>
               <span className="aname">{AREA_NAME[i]}</span>
             </div>
@@ -388,16 +407,17 @@ function Battle({ so, snap }: { so: Sortie; snap: Snapshot }) {
         {so.allies.map((a) => {
           const down = a.state === 'down';
           const why = down ? rescueBlocker(so, a.id) : null;
+          const crit = !!rd?.critical.includes(a.id);
           const going = so.allies.some((x) => x.rescueOf === a.id);
           return (
-            <button key={a.id} type="button" className={`mcard2 st-${a.state}${ui.opSel === a.id ? ' on' : ''}`}
+            <button key={a.id} type="button" className={`mcard2 st-${a.state}${ui.opSel === a.id ? ' on' : ''}${crit ? ' crit' : ''}`}
               onClick={() => store.soSelect(a.id)} disabled={a.state === 'dead' || a.state === 'out'}>
               <span className="row">
-                <b className="clip"><Rank power={a.power} size={14} />{a.name}</b>
+                <b className="clip"><Rank power={a.power} size={14} />{a.name}{crit && <span className="bad"> 瀕死</span>}</b>
               </span>
               {down ? (
                 <span className="rescue">
-                  {going ? '救出中…' : why ? why : `救出 あと${Math.ceil(a.downUntil - so.t)}秒`}
+                  {rd ? '伏せている（合間に下げる）' : going ? '救出中…' : why ? why : `救出 あと${Math.ceil(a.downUntil - so.t)}秒`}
                 </span>
               ) : (
                 <>

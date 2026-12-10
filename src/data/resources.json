@@ -7,5 +7,6 @@
   { "id": "ammo", "name": "弾薬", "short": "弾薬", "color": "#C9503A", "baseCap": 5000, "capPerWarehouseLv": 2500 },
   { "id": "medkit", "name": "救急キット", "short": "救急", "color": "#E86A8A", "baseCap": 20, "capPerWarehouseLv": 6 },
   { "id": "fame", "name": "名声", "short": "名声", "color": "#C9A3FF", "baseCap": 999999, "capPerWarehouseLv": 0 },
+  { "id": "parts", "name": "改造パーツ", "short": "パーツ", "color": "#7FD0C8", "baseCap": 999999, "capPerWarehouseLv": 0 },
   { "id": "rare", "name": "希少素材", "short": "希少", "color": "#9B6BD6", "baseCap": 999999, "capPerWarehouseLv": 0 }
 ]
