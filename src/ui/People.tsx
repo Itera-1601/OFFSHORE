@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react';
 import { salaryOf, salaryOfMerc } from '../core/calendar';
-import { CHAR, ENHANCE_MAX, ENHANCE_POWER, POSITION_NAME, SALARY, SCOUT_COST, UNIT, UNITS, rarityOf, unitRate } from '../core/characters';
+import { CHAR, CHARS, ENHANCE_MAX, ENHANCE_POWER, POSITION_NAME, SALARY, SCOUT, SCOUT_COST, SKILL_DESC, SKILL_NAME, SORTIE_FEE, UNIT, UNITS, rarityOf, unitRate, type ScoutKind } from '../core/characters';
 import { headcount, mercCapacity } from '../core/game';
 import { TRUST_NAME, isInjured, trustTier, type Merc } from '../core/people';
 import { GUNS, TRAIT_DESC, TRAIT_NAME, aptOf, growthOf, soldierOf } from '../core/ops/gear';
 import { FATIGUE_COLOR, FATIGUE_NAME, fatigueOf, tierOf } from '../core/ops/fatigue';
 import { canEnhance, scoutBlocker, type ScoutOutcome } from '../core/scout';
+import { FAVORED } from '../core/research';
 import type { GameState } from '../core/types';
 import { store, type Snapshot } from '../store';
 import { fmtNum, fmtTime } from './format';
@@ -53,8 +54,8 @@ export function PeopleView({ snap }: { snap: Snapshot }) {
   const [reveal, setReveal] = useState<ScoutOutcome | null>(null);
   const detail = view.kind === 'detail' ? game.mercs.find((m) => m.id === view.id) : undefined;
 
-  const doScout = () => {
-    const out = store.scout();
+  const doScout = (kind: ScoutKind) => {
+    const out = store.scout(kind);
     if (out?.kind === 'new') setReveal(out);
   };
 
@@ -169,6 +170,7 @@ function DetailCenter({ game, now, m }: { game: GameState; now: number; m: Merc 
             <dt>得意</dt><dd>{GUNS[aptOf(m)].name}</dd>
             <dt>強化</dt><dd><Pips n={m.enhance ?? 0} /></dd>
             <dt>給料</dt><dd>{salaryOfMerc(m)}/週</dd>
+            {ch && (<><dt>出撃費</dt><dd>{SORTIE_FEE[rarityOf(ch.id)] || 'なし'}</dd></>)}
             <dt>疲労</dt><dd style={{ color: FATIGUE_COLOR[tierOf(f)] }}>{FATIGUE_NAME[tierOf(f)]} {Math.round(f)}</dd>
             <dt>信頼</dt><dd style={{ color: TRUST_COLOR[tier] }}>{TRUST_NAME[tier]} {Math.floor(m.trust)}</dd>
           </dl>
@@ -177,6 +179,9 @@ function DetailCenter({ game, now, m }: { game: GameState; now: number; m: Merc 
               <span key={t} className="trait" title={TRAIT_DESC[t]}>{TRAIT_NAME[t]}</span>
             ))}
           </div>
+          {ch?.skill && (
+            <p className="pd-skill"><b>技：{SKILL_NAME[ch.skill]}</b> {SKILL_DESC[ch.skill]}</p>
+          )}
           {isInjured(m, now) && <p className="reason">けが あと{fmtTime(m.injuredUntil - now)}</p>}
         </div>
       </div>
@@ -184,11 +189,7 @@ function DetailCenter({ game, now, m }: { game: GameState; now: number; m: Merc 
   );
 }
 
-const ADJ_HINT: Record<string, string> = {
-  front: 'サブマシンガン・ショットガン',
-  mid: 'アサルトライフル・グレネード',
-  back: '狙撃銃・精密射撃銃・機関銃',
-};
+const ADJ_HINT = (p: keyof typeof FAVORED) => FAVORED[p].map((g) => GUNS[g].name).join('・');
 
 function DetailPanel({ game, m, onBack }: { game: GameState; m: Merc; onBack: () => void }) {
   const ch = m.charId ? CHAR[m.charId] : undefined;
@@ -199,7 +200,7 @@ function DetailPanel({ game, m, onBack }: { game: GameState; m: Merc; onBack: ()
       <button type="button" className="small pbig" disabled={isAdj} onClick={() => store.setAdjutant(m.id)}>
         {isAdj ? '副官' : '副官にする'}
       </button>
-      {ch && <p className="desc">研究で出やすい：{ADJ_HINT[ch.position]}</p>}
+      {ch && <p className="desc">研究で出やすい：{ADJ_HINT(ch.position)}</p>}
       <button type="button" className="small pbig back-btn to-bottom" onClick={onBack}>一覧へ戻る</button>
     </>
   );
@@ -213,26 +214,33 @@ function ScoutCenter() {
     <section className="center">
       <div className="center-head">
         <h2>スカウト</h2>
-        <small>どの部隊から来るかは運</small>
+        <small>1部隊に1人。誰が来るかは運</small>
       </div>
       <ul className="unit-rates">
-        {units.map((u) => (
-          <li key={u.id}>
-            <span className="sw" style={{ background: u.color[0] }} />
-            <span className="ur-t">
-              <b>{u.name}</b>
-              <small>{u.country}・{u.style}</small>
-            </span>
-            <span className="ur-r">★{u.rarity}　{Math.round(unitRate(u) * 100)}%</span>
-          </li>
-        ))}
+        {units.map((u) => {
+          const ch = CHARS.find((c) => c.unit === u.id)!;
+          return (
+            <li key={u.id}>
+              <span className="sw" style={{ background: u.color[0] }} />
+              <span className="ur-t">
+                <b>{u.name}</b>
+                <small>{u.country}・{POSITION_NAME[ch.position]}・{u.style}</small>
+              </span>
+              <span className="ur-r">
+                <span className="stars">{'★'.repeat(u.rarity)}</span>
+                <small>{pct(unitRate(u, 'normal'))}・大型 {pct(unitRate(u, 'large'))}</small>
+              </span>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
 }
 
-function ScoutPanel({ game, onScout, onBack }: { game: GameState; onScout: () => void; onBack: () => void }) {
-  const why = scoutBlocker(game);
+const pct = (x: number) => (x >= 0.1 ? `${Math.round(x * 100)}%` : `${Math.round(x * 1000) / 10}%`);
+
+function ScoutPanel({ game, onScout, onBack }: { game: GameState; onScout: (k: ScoutKind) => void; onBack: () => void }) {
   return (
     <>
       <h1>スカウト</h1>
@@ -240,12 +248,16 @@ function ScoutPanel({ game, onScout, onBack }: { game: GameState; onScout: () =>
         <dt>隊員</dt><dd>{headcount(game)} / {mercCapacity(game)}</dd>
         <dt>名声</dt><dd>{fmtNum(game.resources.fame)}</dd>
       </dl>
-      <p className="desc">名声は任務で上がる。同じ子が来たら、強化か2人目かを選ぶ</p>
-      {why && <p className="reason">{why}</p>}
-      <button type="button" className="primary pbig scout-btn" disabled={!!why} onClick={onScout}>
-        1人スカウト
-        <small>資金 {SCOUT_COST.funds}・名声 {SCOUT_COST.fame}</small>
-      </button>
+      <p className="desc">名声は任務で上がる。大型は高いが、★3以上しか来ない</p>
+      {(['normal', 'large'] as ScoutKind[]).map((k) => {
+        const why = scoutBlocker(game, k);
+        return (
+          <button key={k} type="button" className={`${k === 'normal' ? 'primary' : 'small'} pbig${k === 'normal' ? ' scout-btn' : ''}`} disabled={!!why} onClick={() => onScout(k)}>
+            {SCOUT[k].name}
+            <small>{why ?? `資金 ${fmtNum(SCOUT[k].cost.funds)}・名声 ${SCOUT[k].cost.fame}`}</small>
+          </button>
+        );
+      })}
       <button type="button" className="small pbig back-btn" onClick={onBack}>一覧へ戻る</button>
     </>
   );

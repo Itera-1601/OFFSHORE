@@ -1,3 +1,4 @@
+import { CHAR } from './characters';
 import { dedupeNames, type Merc } from './people';
 import { addItem, equipDefaults } from './ops/equipment';
 import { expansionSlots } from './game';
@@ -70,7 +71,8 @@ export function loadGame(now: number): GameState {
           }
           // 暦（任務1回＝1週）に切り替える前のセーブは引き継がない。最初から始める
           // スカウトの仕組み（固有のキャラ）に切り替える前のセーブも同じく最初から
-          const oldMercs = Array.isArray(s.mercs) && (s.mercs as Merc[]).some((m) => !m.charId);
+          // 隊員の一覧を作り直した（1部隊1人・★5まで）ので、今のキャラにいない子がいるセーブも最初から
+          const oldMercs = Array.isArray(s.mercs) && (s.mercs as Merc[]).some((m) => !m.charId || !CHAR[m.charId]);
           if (typeof s.week !== 'number' || oldMercs) {
             const fresh = createInitialState(now);
             fresh.notices = [{ id: 1, at: now, text: '新しい仕組み（暦とスカウト）に切り替えたため、最初から始めます' }];

@@ -1,5 +1,5 @@
-import { CHAR, ENHANCE_MAX, SCOUT_COST, rollChar } from './characters';
-import { mercCapacity } from './game';
+import { CHAR, ENHANCE_MAX, SCOUT, rollChar, type ScoutKind } from './characters';
+import { levelOf, mercCapacity } from './game';
 import { START_GUN } from './ops/equipment';
 import { hireMerc } from './people';
 import type { GameState } from './types';
@@ -9,25 +9,27 @@ export type ScoutOutcome =
   | { kind: 'dup'; charId: string; dupOf: number };
 
 /** スカウトできるか。できないときは理由 */
-export function scoutBlocker(s: GameState): string | null {
+export function scoutBlocker(s: GameState, kind: ScoutKind = 'normal'): string | null {
+  const k = SCOUT[kind];
   if (s.scoutResult) return '前のスカウトの結果を選んでいない';
+  if (levelOf(s, 'hq') < k.hq) return `司令部 Lv${k.hq} が必要`;
   if (s.mercs.length >= mercCapacity(s)) return '兵舎がいっぱい';
-  if (s.resources.funds < SCOUT_COST.funds) return '資金が足りない';
-  if (s.resources.fame < SCOUT_COST.fame) return '名声が足りない';
+  if (s.resources.funds < k.cost.funds) return '資金が足りない';
+  if (s.resources.fame < k.cost.fame) return '名声が足りない';
   return null;
 }
 
 /**
- * 1人スカウトする。x, y は 0〜1 の乱数（x で部隊、y で部隊の中の誰か）。
+ * 1人スカウトする。x は 0〜1 の乱数（来る部隊＝キャラを決める）。
  * まだいないキャラならすぐ雇う。もういるキャラなら、強化の素材にするか2人目として雇うかを選ぶまで置いておく。
  */
-export function scout(prev: GameState, x: number, y: number): { ok: false; reason: string } | { ok: true; state: GameState; outcome: ScoutOutcome } {
-  const why = scoutBlocker(prev);
+export function scout(prev: GameState, x: number, kind: ScoutKind = 'normal'): { ok: false; reason: string } | { ok: true; state: GameState; outcome: ScoutOutcome } {
+  const why = scoutBlocker(prev, kind);
   if (why) return { ok: false, reason: why };
   const s = structuredClone(prev);
-  s.resources.funds -= SCOUT_COST.funds;
-  s.resources.fame -= SCOUT_COST.fame;
-  const ch = rollChar(x, y);
+  s.resources.funds -= SCOUT[kind].cost.funds;
+  s.resources.fame -= SCOUT[kind].cost.fame;
+  const ch = rollChar(x, kind);
   // 同じキャラが何人かいるときは、強化の少ない子に重ねる（上限の子は避ける）
   const same = s.mercs.filter((m) => m.charId === ch.id).sort((a, b) => (a.enhance ?? 0) - (b.enhance ?? 0));
   if (same.length) {

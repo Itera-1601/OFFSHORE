@@ -5,6 +5,7 @@ import {
 import { createDefense, defenseSetup } from './core/defense';
 import { closeWeekReport, endWeek } from './core/calendar';
 import { resolveScout, scout, setAdjutant, type ScoutOutcome } from './core/scout';
+import type { ScoutKind } from './core/characters';
 import {
   POST, POST_SLOTS, applyRaid, autoPicks, createRaid, nextWave, pullBack, raidDue, raidPrepBlocker, stationHeal, supply, supplyAll,
   type PostId, type RaidPick, type RaidSummary,
@@ -174,8 +175,8 @@ class Store {
 
   // ---------- スカウト ----------
   /** 1人スカウトする。来た結果を返す（できなければ null） */
-  scout(): ScoutOutcome | null {
-    const r = scout(this.snap.game, Math.random(), Math.random());
+  scout(kind: ScoutKind = 'normal'): ScoutOutcome | null {
+    const r = scout(this.snap.game, Math.random(), kind);
     if (!r.ok) {
       this.toast(r.reason, true);
       return null;

@@ -138,9 +138,9 @@ describe('横スクロールの任務', () => {
     const s = createInitialState(Date.now());
     const free = s.mercs[0];
     const delta = { ...free, charId: 'reynolds' };
-    expect(soldierOf(delta).power - soldierOf(free).power).toBe(70 - 40);
+    expect(soldierOf(delta).power - soldierOf(free).power).toBe(72 - 40);
     expect(soldierOf({ ...free, enhance: 2 }).power - soldierOf(free).power).toBe(6);
-    expect(soldierOf(delta).traits).toEqual(['quick', 'leader']);
+    expect(soldierOf(delta).traits).toEqual(['quick', 'leader', 'precise']);
   });
 });
 

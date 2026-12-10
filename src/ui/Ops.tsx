@@ -10,7 +10,7 @@ import { FATIGUE_COLOR, FATIGUE_NAME, fatigueOf, freshIn, tierOf } from '../core
 import { ITEM, SLOT_NAME, armorOf, attachOf, magSpecOf, packOf, weaponOf } from '../core/ops/equipment';
 import {
   AREAS, AREA_NAME, AREA_W, RAID_BASE_X, RAID_SHORE_X, FIRE_MODE, FIRE_MODES, MEDKIT_WEIGHT, OBJECTIVE_DESC, OBJECTIVE_NAME, STATE_NAME, WORLD_H, WORLD_W,
-  PISTOL_WEIGHT, candidates, gunOf, loadBlocker, loadRounds, loadWeight, pistolRoundsLeft, roundsLeft, switchBlocker, healBlocker, hideBlocker, objectiveOf, rescueBlocker, type Fighter, type Sortie,
+  PISTOL_WEIGHT, sortieFee, candidates, gunOf, loadBlocker, loadRounds, loadWeight, pistolRoundsLeft, roundsLeft, switchBlocker, healBlocker, hideBlocker, objectiveOf, rescueBlocker, type Fighter, type Sortie,
 } from '../core/ops/sortie';
 import { store, type Snapshot } from '../store';
 import { resName } from './format';
@@ -137,7 +137,7 @@ function Prep({ snap }: { snap: Snapshot }) {
             })}
           </div>
           <span className="sub clip">
-            在庫 弾{Math.floor(game.resources.ammo) - usedAmmo}発・キット{Math.floor(game.resources.medkit ?? 0) - usedKits}（拳銃12発 重{PISTOL_WEIGHT}／キット重{MEDKIT_WEIGHT}）
+            在庫 弾{Math.floor(game.resources.ammo) - usedAmmo}発・キット{Math.floor(game.resources.medkit ?? 0) - usedKits}・出撃費 資金{sortieFee(game, prep.picks)}（拳銃12発 重{PISTOL_WEIGHT}／キット重{MEDKIT_WEIGHT}）
           </span>
           <div style={{ display: 'flex', gap: 8, marginTop: 'auto' }}>
             <button type="button" className="btn big" onClick={() => store.opCancel()}>やめる</button>

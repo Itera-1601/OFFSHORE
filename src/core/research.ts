@@ -34,8 +34,8 @@ export const SLOT_RATE = { weapon: 55, attach: 20, armor: 15, pack: 10 };
 /** 副官の立ち位置で出やすくなる武器（重みが4倍） */
 export const FAVORED: Record<Position, GunId[]> = {
   front: ['smg', 'sg'],
-  mid: ['ar', 'gl'],
-  back: ['sr', 'dmr', 'mg'],
+  mid: ['ar', 'dmr'],
+  back: ['sr', 'mg', 'gl'],
 };
 const FAVOR_MUL = 4;
 /** 拳銃は出にくい */

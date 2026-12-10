@@ -21,7 +21,7 @@
 
 ## 作る順番（決定 12/10）
 1. 暦：済み（12/10）。モックは design/calendar-mock.html
-2. 隊員の作り直しとスカウト：済み（12/11）。spec/characters.md
+2. 隊員の作り直しとスカウト：済み（12/11。同じ日に15部隊・★5まで・1部隊1人に作り直した）。spec/characters.md
 3. 研究と副官：済み（12/11）。spec/research.md
 4. 襲撃：済み（12/11）。spec/raid.md。古い battle.ts・defense.ts の片づけは残っている
 5. 防衛兵器と設備 ← 次はここ（修理の隊員の割り当ても、ここで作る）

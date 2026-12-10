@@ -1,5 +1,5 @@
 import { rng, type Rng } from '../rng';
-import { FAME_PER_STAR } from '../characters';
+import { CHAR, FAME_PER_STAR, SORTIE_FEE, rarityOf, type SkillId } from '../characters';
 import { trustTier, type Merc } from '../people';
 import type { Mission } from '../missions';
 import type { GameState, Resources } from '../types';
@@ -44,6 +44,13 @@ const FATAL_CHANCE = 0.4;
 const HIDE_TAKEN = 0.55;
 const HIDE_ROF = 0.35;
 const MEDKIT_HEAL = 55;
+/** 固有の技「突入」 */
+export const BREACH_SEC = 15;
+export const BREACH_ACC = 1.25;
+export const OVERWATCH_ACC = 1.2;
+export const MEDIC_MUL = 1.5;
+export const RAMPAGE_STEP = 1.05;
+export const RAMPAGE_MAX = 1.5;
 
 /** 部隊の射撃方針：弾薬の減り方を戦闘中に調整する */
 export type FireMode = 'save' | 'normal' | 'full';
@@ -144,6 +151,10 @@ export interface Fighter {
   carriedBy: number | null;
   lowWarned: boolean;
   kills: number;
+  /** ★4・★5の固有の技 */
+  skill?: SkillId;
+  /** 猛攻で上がる前の連射 */
+  baseRof?: number;
   // 敵
   kind: EnemyKind;
   area: number;
@@ -294,7 +305,17 @@ export interface Load {
 }
 
 /** 持ち物の上限（本部の在庫と、それぞれのバックパックの容量） */
+/** 出撃費（1人ぶん）。★の低い隊員ほど安い */
+export const feeOf = (m: Merc) => (m.charId && CHAR[m.charId] ? SORTIE_FEE[rarityOf(m.charId)] : 0);
+/** 部隊の出撃費 */
+export const sortieFee = (s: GameState, picks: { mercId: number }[]) =>
+  picks.reduce((a, p) => {
+    const m = s.mercs.find((x) => x.id === p.mercId);
+    return a + (m ? feeOf(m) : 0);
+  }, 0);
+
 export function loadBlocker(s: GameState, picks: SquadChoice[]): string | null {
+  if (sortieFee(s, picks) > s.resources.funds) return '資金が足りない（出撃費）';
   let rounds = 0;
   for (const p of picks) {
     const m = s.mercs.find((x) => x.id === p.mercId);
@@ -364,6 +385,7 @@ export function createSortie(s: GameState, m: Mission, picks: SquadChoice[], now
     kitsLeft -= medkits;
     Object.assign(f, {
       mercId: merc.id, traits: st.traits, trust: merc.trust, weaponId: w.id, weaponName: w.name,
+      skill: merc.charId ? CHAR[merc.charId]?.skill : undefined,
       fatigue,
       dmgMul: w.dmg * (apt ? APT_BONUS.dmg : 1) * (at?.dmg ?? 1) * fm.dmg, rofMul: w.rof * (at?.rof ?? 1),
       magSize: sp.mag, apt, attAcc: at?.acc ?? [1, 1, 1], stealth: at?.stealth ?? 1, reloadMul: (apt ? APT_BONUS.reload : 1) * (at?.reload ?? 1),
@@ -382,6 +404,7 @@ export function createSortie(s: GameState, m: Mission, picks: SquadChoice[], now
     f.mag = f.roundsMain;
     return f;
   });
+  for (const a of allies) a.baseRof = a.rofMul;
   // 「指揮」の特性を持つ隊員がいれば、全員の命中が上がる
   if (allies.some((a) => a.traits.includes('leader'))) allies.forEach((a) => { a.acc *= 1.1; });
   const enemies: Fighter[] = [];
@@ -506,6 +529,10 @@ export function hitChance(so: Sortie, a: Fighter, b: Fighter) {
   if (b.moving) p *= ag === 'sr' ? 0.35 : 0.6;
   if (b.side === 'ally' && (b.state === 'rescuing' || b.state === 'carrying')) p *= 1.2;
   if (b.state === 'down') p *= 0.8;
+  // 突入：戦いが始まってから15秒、部隊全員の命中が上がる
+  if (a.side === 'ally' && so.t < BREACH_SEC && so.allies.some((x) => x.skill === 'breach' && x.state !== 'dead')) p *= BREACH_ACC;
+  // 狙撃支援：部隊全員の、遠くの敵への命中が上がる
+  if (a.side === 'ally' && band === 2 && so.allies.some((x) => x.skill === 'overwatch' && x.state !== 'dead')) p *= OVERWATCH_ACC;
   return Math.max(0.03, Math.min(0.95, p));
 }
 
@@ -540,9 +567,11 @@ export function heal(so: Sortie, id: number): boolean {
   if (healBlocker(so, id)) return false;
   const a = so.allies.find((x) => x.id === id)!;
   a.medkits -= 1;
-  a.hp = Math.min(a.maxHp, a.hp + MEDKIT_HEAL);
+  // 衛生：部隊に衛生兵がいれば回復量が1.5倍
+  const amount = Math.round(MEDKIT_HEAL * (so.allies.some((x) => x.skill === 'medic' && x.state !== 'dead') ? MEDIC_MUL : 1));
+  a.hp = Math.min(a.maxHp, a.hp + amount);
   a.lowWarned = a.hp < a.maxHp * 0.35;
-  pop(so, a.x, a.y - 20, `+${MEDKIT_HEAL}`);
+  pop(so, a.x, a.y - 20, `+${amount}`);
   return true;
 }
 
@@ -615,7 +644,9 @@ const ignoresCover = (u: Fighter) => {
 function hurtEnemy(so: Sortie, u: Fighter, target: Fighter, dmg: number) {
   const r = so.r;
   so.events.push({ kind: 'hit' });
-  const d = Math.min(target.hp, dmg * r.range(0.85, 1.15) * (target.inCover && !ignoresCover(u) ? COVER_TAKEN : 1));
+  // 一撃：精鋭と指揮官に与えるダメージが2倍
+  const skillMul = u.skill === 'oneshot' && target.kind !== 'grunt' ? 2 : 1;
+  const d = Math.min(target.hp, dmg * skillMul * r.range(0.85, 1.15) * (target.inCover && !ignoresCover(u) ? COVER_TAKEN : 1));
   target.hp -= d;
   u.hits += 1;
   u.dmgDealt += d;
@@ -624,6 +655,8 @@ function hurtEnemy(so: Sortie, u: Fighter, target: Fighter, dmg: number) {
   target.alive = false;
   u.kills += 1;
   so.kills += 1;
+  // 猛攻：倒すたびに連射が上がる（最大1.5倍まで）
+  if (u.skill === 'rampage') u.rofMul = Math.min(u.rofMul * RAMPAGE_STEP, (u.baseRof ?? u.rofMul) * RAMPAGE_MAX);
   so.streak = so.t - so.streak.at < 2.5 ? { n: so.streak.n + 1, at: so.t } : { n: 1, at: so.t };
   const tag = target.kind === 'boss' ? '指揮官 撃破！' : target.kind === 'elite' ? `${target.name} 撃破` : so.streak.n >= 3 ? `${so.streak.n}連続撃破！` : '撃破';
   pop(so, target.x, target.y - 18, `${tag}（${u.name}）`);
@@ -773,7 +806,8 @@ function fire(so: Sortie, u: Fighter) {
     return;
   }
   // 散弾・SMGの前衛は防弾ベストで被弾を減らす
-  const vest = target.armorTaken;
+  // 鉄壁：受けるダメージが3割減る
+  const vest = target.armorTaken * (target.skill === 'bulwark' ? 0.7 : 1);
   const taken = dmg * r.range(0.85, 1.15) * vest * (target.state === 'hide' ? HIDE_TAKEN : 1) * (target.inCover && gid !== 'sr' ? COVER_TAKEN : 1);
   target.hp -= taken;
   target.dmgTaken += taken;
@@ -1084,6 +1118,8 @@ export interface SortieSummary {
   item: string | null;
   kills: number;
   members: MemberResult[];
+  /** 払った出撃費 */
+  fee: number;
 }
 
 export interface MemberResult {
@@ -1121,6 +1157,12 @@ export function applySortie(prev: GameState, so: Sortie, m: Mission | undefined,
   const back = so.allies.filter((a) => a.state !== 'dead');
   s.resources.ammo = Math.max(0, s.resources.ammo - tk.ammo - tk.pistol) + back.reduce((x, a) => x + roundsLeft(a) + pistolRoundsLeft(a), 0);
   s.resources.medkit = Math.max(0, (s.resources.medkit ?? 0) - tk.medkits) + back.reduce((x, a) => x + a.medkits, 0);
+  // 出撃費（隊員ごと。★の低い隊員ほど安い）
+  const fee = so.allies.reduce((a, x) => {
+    const mm = s.mercs.find((y) => y.id === x.mercId);
+    return a + (mm ? feeOf(mm) : 0);
+  }, 0);
+  s.resources.funds = Math.max(0, s.resources.funds - fee);
   add('funds', so.kills * (4 + so.stars * 2));
   // 倒した敵の装備から鋼材を回収（失敗・撤退でも）
   add('steel', so.kills * 2);
@@ -1183,7 +1225,7 @@ export function applySortie(prev: GameState, so: Sortie, m: Mission | undefined,
   const head = result === 'success' ? '任務成功' : result === 'fail' ? '任務失敗' : '撤退';
   s.noticeSeq += 1;
   s.notices = [...s.notices, { id: s.noticeSeq, at: now, text: `${head}：${so.title}（撃破 ${so.kills}${dead.length ? `・戦死 ${dead.join('・')}` : ''}）` }].slice(-20);
-  return { state: s, summary: { result, title: so.title, gained, dead, injured, recruits, ammoUsed: tk.ammo + tk.pistol - squadAmmo(so) - squadPistol(so), medkitsUsed: tk.medkits - squadKits(so), item, kills: so.kills, members } };
+  return { state: s, summary: { fee, result, title: so.title, gained, dead, injured, recruits, ammoUsed: tk.ammo + tk.pistol - squadAmmo(so) - squadPistol(so), medkitsUsed: tk.medkits - squadKits(so), item, kills: so.kills, members } };
 }
 
 /** 任務に出せる傭兵 */

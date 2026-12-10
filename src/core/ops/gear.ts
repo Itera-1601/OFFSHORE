@@ -1,4 +1,4 @@
-import { BASE_POWER, CHAR, ENHANCE_POWER, rarityOf } from '../characters';
+import { BASE_POWER, CHAR, ENHANCE_POWER, GROWTH_CAP, rarityOf } from '../characters';
 import { trustTier, type Merc } from '../people';
 
 /** 歩兵の武器の種類 */
@@ -124,7 +124,9 @@ export const RANKS: { rank: Rank; min: number; color: string }[] = [
 export const rankOf = (power: number) => RANKS.find((r) => power >= r.min)!;
 
 /** 任務で積んだ経験による伸び（最大 +30） */
-export const growthOf = (m: Merc) => Math.min(30, Math.floor((m.exp ?? 0) / 10));
+/** 経験で伸びた分の上限（キャラはレア度で決まる） */
+export const growthCapOf = (m: Merc) => (m.charId && CHAR[m.charId] ? GROWTH_CAP[rarityOf(m.charId)] : 30);
+export const growthOf = (m: Merc) => Math.min(growthCapOf(m), Math.floor((m.exp ?? 0) / 10));
 
 export interface SoldierStats {
   power: number; // 戦闘力
