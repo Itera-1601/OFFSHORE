@@ -14,6 +14,12 @@ OFFSHORE の決定事項・設計・デザインは、ここにあるものが�
 | spec/forts.md | 防衛兵器と設備、修理 |
 | spec/mod.md | 改造（オーバーロード） |
 | spec/dispatch-and-defense.md | 派遣と施設防衛（襲撃のC案の元） |
+| spec/new-game.md | 新しいゲーム（タワーディフェンス版）の目次。下の5つへの入り口 |
+| spec/story.md | （TD版）物語と独立 |
+| spec/day-loop.md | （TD版）1日の流れ・負け・セーブ・乱数 |
+| spec/td-raid.md | （TD版）襲撃・画面・兵士の報告 |
+| spec/commander.md | （TD版）指揮官の能力・運 |
+| spec/lottery.md | （TD版）宝くじ |
 | design/ | 画面のモック |
 
 書き方の決まりは、リポジトリ直下の CLAUDE.md にある。
