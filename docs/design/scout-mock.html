@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OFFSHORE 隊員とスカウトのモック</title>
+<style>
+@font-face { font-family: 'DotGothic16'; src: url('../../src/assets/fonts/DotGothic16.woff2') format('woff2'); }
+:root { --bg:#0b1e2d; --panel:#102638; --line:#1f3a4f; --chip:#132c40; --text:#f2eee4; --muted:#a9b8c4; --accent:#e8a04a; --bad:#e2553f; --good:#7fd08a; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #000; font-family: 'DotGothic16', monospace; color: var(--text); }
+.screen { width: 100vw; height: 390px; background: var(--bg); position: relative; overflow: hidden; display: none; flex-direction: column; }
+.screen.on { display: flex; }
+.top { display: flex; gap: 4px; padding: 4px; border-bottom: 1px solid var(--line); overflow: hidden; }
+.chip { background: var(--chip); padding: 3px 6px; font-size: 13px; white-space: nowrap; display: flex; align-items: center; gap: 3px; }
+.chip i { width: 7px; height: 7px; display: inline-block; }
+.date { background: #1d3a52; color: var(--accent); }
+.raid { background: #3a1a17; color: #ffb3a6; }
+.main { flex: 1; display: flex; min-height: 0; }
+.left { flex: 1; padding: 8px 10px; overflow: hidden; min-width: 0; }
+.right { width: 190px; background: var(--panel); border-left: 2px solid var(--line); padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+h2 { font-size: 16px; font-weight: normal; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+h2 small { font-size: 11px; color: var(--muted); }
+.muted { color: var(--muted); font-size: 12px; }
+.kv { display: flex; justify-content: space-between; font-size: 13px; }
+.tabs { display: flex; justify-content: center; gap: 6px; border-top: 2px solid var(--line); padding: 4px; }
+.tab { width: 84px; text-align: center; font-size: 15px; padding: 4px 0; color: var(--muted); }
+.tab.on { color: var(--accent); border: 1px solid var(--accent); }
+.btn { background: #1d3a52; border: 2px solid var(--accent); color: var(--accent); text-align: center; padding: 6px; font-size: 16px; }
+.btn.solid { background: var(--accent); color: #1a1006; }
+.btn small { display: block; font-size: 11px; color: var(--text); }
+.btn.solid small { color: #3a2508; }
+
+/* 立ち絵の仮の絵 */
+.pt { position: relative; overflow: hidden; background: linear-gradient(160deg, var(--u1), var(--u2)); }
+.pt svg { position: absolute; left: 0; bottom: 0; width: 100%; height: 100%; }
+.pt .no { position: absolute; left: 3px; top: 2px; font-size: 10px; color: rgba(255,255,255,.55); }
+
+/* 一覧 */
+.roster { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
+.card { background: var(--panel); border: 1px solid var(--line); min-width: 0; }
+.card.sel { border-color: var(--accent); }
+.card .pt { height: 92px; }
+.card .meta { padding: 3px 4px 4px; }
+.card .name { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .sub { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--muted); margin-top: 1px; }
+.rank { position: absolute; right: 3px; top: 3px; font-size: 12px; border: 1px solid currentColor; padding: 0 3px; background: rgba(0,0,0,.45); }
+.pos { position: absolute; left: 3px; bottom: 3px; font-size: 11px; background: rgba(0,0,0,.55); padding: 0 3px; }
+.dup { position: absolute; right: 3px; bottom: 3px; font-size: 10px; color: #ffd84a; background: rgba(0,0,0,.55); padding: 0 3px; }
+.fat { height: 4px; background: #0a1520; margin-top: 3px; }
+.fat b { display: block; height: 100%; background: var(--good); }
+
+/* 詳細 */
+.detail { display: flex; gap: 12px; height: 100%; }
+.detail .big { width: 190px; flex: none; height: 100%; }
+.detail .info { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.detail .nm { font-size: 22px; }
+.unit { display: inline-block; font-size: 12px; padding: 1px 6px; color: #fff; }
+.stars { color: #ffd84a; }
+.pips { color: #ffd84a; letter-spacing: 1px; }
+.pips i { color: #3a4c5c; font-style: normal; }
+.tr { display: inline-block; font-size: 12px; border: 1px solid var(--line); padding: 1px 5px; margin-right: 3px; }
+
+/* スカウト */
+.units { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.urow { display: flex; align-items: center; gap: 6px; background: var(--panel); border: 1px solid var(--line); padding: 4px 6px; }
+.urow .sw { width: 10px; height: 28px; flex: none; }
+.urow .t { flex: 1; min-width: 0; }
+.urow .t div { font-size: 13px; }
+.urow .t small { font-size: 10.5px; color: var(--muted); }
+.urow .r { font-size: 12px; color: #ffd84a; white-space: nowrap; }
+
+/* 結果 */
+.dim { position: absolute; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; }
+.reveal { display: flex; gap: 12px; background: var(--panel); border: 2px solid var(--accent); padding: 10px; width: 460px; max-width: 94vw; }
+.reveal .pt { width: 140px; height: 190px; flex: none; }
+.reveal .info { flex: 1; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.reveal h3 { font-weight: normal; font-size: 20px; }
+.tagdup { color: #ffd84a; font-size: 13px; }
+.choice { display: flex; flex-direction: column; gap: 5px; margin-top: auto; }
+</style>
+</head>
+<body>
+
+<!-- 1. 人材の一覧 -->
+<section class="screen" id="s1">
+  <div class="top">
+    <div class="chip date">1月 第3週</div>
+    <div class="chip raid">襲撃まで 6週</div>
+    <div class="chip"><i style="background:#f2c94c"></i>資金 1,480</div>
+    <div class="chip"><i style="background:#c9a3ff"></i>名声 45</div>
+    <div class="chip"><i style="background:#9aa7b1"></i>鋼材 1,320</div>
+    <div class="chip"><i style="background:#e2553f"></i>弾薬 3,100</div>
+    <div class="chip"><i style="background:#e85d8a"></i>救急 10</div>
+  </div>
+  <div class="main">
+    <div class="left">
+      <h2>隊員 6 / 10 <small>タップで詳しく</small></h2>
+      <div class="roster" id="roster"></div>
+    </div>
+    <div class="right">
+      <h2>人材</h2>
+      <div class="kv"><span>出撃できる</span><span>5人</span></div>
+      <div class="kv"><span>けが</span><span>1人</span></div>
+      <div class="kv"><span>給料</span><span style="color:#ff9b8c">−110/週</span></div>
+      <div class="kv"><span>副官</span><span>タカノ</span></div>
+      <div class="btn solid" style="margin-top:auto">スカウト<small>資金 500・名声 20</small></div>
+    </div>
+  </div>
+  <div class="tabs"><div class="tab">本部</div><div class="tab">任務</div><div class="tab on">人材</div><div class="tab">装備</div></div>
+</section>
+
+<!-- 2. 隊員の詳細 -->
+<section class="screen" id="s2">
+  <div class="top">
+    <div class="chip date">1月 第3週</div>
+    <div class="chip raid">襲撃まで 6週</div>
+    <div class="chip"><i style="background:#f2c94c"></i>資金 1,480</div>
+    <div class="chip"><i style="background:#c9a3ff"></i>名声 45</div>
+    <div class="chip"><i style="background:#9aa7b1"></i>鋼材 1,320</div>
+    <div class="chip"><i style="background:#e2553f"></i>弾薬 3,100</div>
+    <div class="chip"><i style="background:#e85d8a"></i>救急 10</div>
+  </div>
+  <div class="main">
+    <div class="left">
+      <div class="detail">
+        <div class="pt big" data-u="delta" data-p="中"></div>
+        <div class="info">
+          <div><span class="unit" style="background:#a8322a">デルタ</span> <span class="stars">★★★★</span></div>
+          <div class="nm">レイノルズ</div>
+          <div class="kv"><span>立ち位置</span><span>中衛</span></div>
+          <div class="kv"><span>戦闘力</span><span><span style="color:#ff9a3c">A</span> 71</span></div>
+          <div class="kv"><span>得意</span><span>アサルトライフル</span></div>
+          <div class="kv"><span>強化</span><span class="pips">◆◆<i>◆◆◆</i></span></div>
+          <div class="kv"><span>給料</span><span>40/週</span></div>
+          <div class="kv"><span>疲労</span><span>普通 32</span></div>
+          <div><span class="tr">即応</span><span class="tr">指揮</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="right">
+      <h2>操作</h2>
+      <div class="btn">副官にする</div>
+      <p class="muted" style="margin-top:4px">副官の立ち位置で、研究で出やすい武器が変わる（中衛：アサルトライフル・グレネード）</p>
+      <div class="btn" style="margin-top:auto;border-color:#5a6b78;color:var(--muted)">一覧へ戻る</div>
+    </div>
+  </div>
+  <div class="tabs"><div class="tab">本部</div><div class="tab">任務</div><div class="tab on">人材</div><div class="tab">装備</div></div>
+</section>
+
+<!-- 3. スカウト -->
+<section class="screen" id="s3">
+  <div class="top">
+    <div class="chip date">1月 第3週</div>
+    <div class="chip raid">襲撃まで 6週</div>
+    <div class="chip"><i style="background:#f2c94c"></i>資金 1,480</div>
+    <div class="chip"><i style="background:#c9a3ff"></i>名声 45</div>
+    <div class="chip"><i style="background:#9aa7b1"></i>鋼材 1,320</div>
+    <div class="chip"><i style="background:#e2553f"></i>弾薬 3,100</div>
+    <div class="chip"><i style="background:#e85d8a"></i>救急 10</div>
+  </div>
+  <div class="main">
+    <div class="left">
+      <h2>スカウト <small>どの部隊から来るかは運</small></h2>
+      <div class="units">
+        <div class="urow"><span class="sw" style="background:#a8322a"></span><div class="t"><div>デルタ</div><small>アメリカ・小銃と狙撃</small></div><span class="r">★4　2%</span></div>
+        <div class="urow"><span class="sw" style="background:#2b2b33"></span><div class="t"><div>特殊作戦群</div><small>日本・狙撃と隠密</small></div><span class="r">★3　5%</span></div>
+        <div class="urow"><span class="sw" style="background:#9b8457"></span><div class="t"><div>SAS</div><small>イギリス・精密射撃</small></div><span class="r">★3　5%</span></div>
+        <div class="urow"><span class="sw" style="background:#2b3f6b"></span><div class="t"><div>海兵隊</div><small>アメリカ・機関銃</small></div><span class="r">★2　14%</span></div>
+        <div class="urow"><span class="sw" style="background:#3f6b43"></span><div class="t"><div>外人部隊</div><small>フランス・頑丈</small></div><span class="r">★2　14%</span></div>
+        <div class="urow"><span class="sw" style="background:#5a6470"></span><div class="t"><div>フリーランス</div><small>各国・なんでも屋</small></div><span class="r">★1　60%</span></div>
+      </div>
+    </div>
+    <div class="right">
+      <h2>スカウト</h2>
+      <div class="kv"><span>隊員</span><span>6 / 10</span></div>
+      <p class="muted">名声は任務で上がる</p>
+      <p class="muted">同じ子が来たら、強化の素材にするか、2人目として雇うかを選ぶ</p>
+      <div class="btn solid" style="margin-top:auto">1人スカウト<small>資金 500・名声 20</small></div>
+    </div>
+  </div>
+  <div class="tabs"><div class="tab">本部</div><div class="tab">任務</div><div class="tab on">人材</div><div class="tab">装備</div></div>
+</section>
+
+<!-- 4. 結果（被ったとき） -->
+<section class="screen" id="s4">
+  <div class="top">
+    <div class="chip date">1月 第3週</div>
+    <div class="chip raid">襲撃まで 6週</div>
+    <div class="chip"><i style="background:#f2c94c"></i>資金 980</div>
+    <div class="chip"><i style="background:#c9a3ff"></i>名声 25</div>
+    <div class="chip"><i style="background:#9aa7b1"></i>鋼材 1,320</div>
+    <div class="chip"><i style="background:#e2553f"></i>弾薬 3,100</div>
+    <div class="chip"><i style="background:#e85d8a"></i>救急 10</div>
+  </div>
+  <div class="main"><div class="left"></div><div class="right"></div></div>
+  <div class="tabs"><div class="tab">本部</div><div class="tab">任務</div><div class="tab on">人材</div><div class="tab">装備</div></div>
+  <div class="dim">
+    <div class="reveal">
+      <div class="pt" data-u="sas" data-p="後"></div>
+      <div class="info">
+        <div><span class="unit" style="background:#9b8457">SAS</span> <span class="stars">★★★</span></div>
+        <h3>アシュフォード</h3>
+        <div class="muted">後衛・精密射撃銃・精密</div>
+        <div class="tagdup">もう1人いる（強化 ◆）</div>
+        <div class="choice">
+          <div class="btn solid">強化の素材にする<small>戦闘力 +3・強化 ◆◆</small></div>
+          <div class="btn">2人目として雇う<small>給料 25/週・枠 7/10</small></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  // 仮の立ち絵：部隊の色の背景に、頭と肩のかげ
+  const UNIT = {
+    free: ['#5a6470', '#2b323a'], legion: ['#3f6b43', '#1c3320'], marine: ['#2b3f6b', '#141f38'],
+    sas: ['#9b8457', '#4a3d24'], jgsdf: ['#3a3a46', '#16161c'], delta: ['#a8322a', '#4a1512'],
+  };
+  const sil = '<svg viewBox="0 0 100 120" preserveAspectRatio="xMidYMax meet"><circle cx="50" cy="44" r="19" fill="rgba(0,0,0,.45)"/><path d="M14 120 C16 86 32 72 50 72 C68 72 84 86 86 120 Z" fill="rgba(0,0,0,.45)"/></svg>';
+  function paint(el) {
+    const [a, b] = UNIT[el.dataset.u];
+    el.style.setProperty('--u1', a); el.style.setProperty('--u2', b);
+    el.insertAdjacentHTML('afterbegin', sil + '<span class="no">仮の絵</span>');
+  }
+  const R = { S: '#ffd84a', A: '#ff9a3c', B: '#4fd1c5', C: '#8fc1dc', D: '#8aa0b5' };
+  const list = [
+    ['タカノ', 'jgsdf', '中', 'B', '特殊作戦群', 70, ''],
+    ['ミラー', 'marine', '前', 'C', '海兵隊', 55, ''],
+    ['ガルニエ', 'legion', '後', 'C', '外人部隊', 90, ''],
+    ['ロペス', 'free', '前', 'C', 'フリーランス', 40, ''],
+    ['ロペス', 'free', '前', 'D', 'フリーランス', 100, '2人目'],
+    ['コワルスキ', 'free', '中', 'D', 'フリーランス', 0, 'けが 2週'],
+  ];
+  document.getElementById('roster').innerHTML = list.map(([n, u, p, r, un, f, d], i) => `
+    <div class="card${i === 0 ? ' sel' : ''}">
+      <div class="pt" data-u="${u}"><span class="rank" style="color:${R[r]}">${r}</span><span class="pos">${p}衛</span>${d ? `<span class="dup">${d}</span>` : ''}</div>
+      <div class="meta"><div class="name">${n}</div><div class="sub"><span>${un}</span></div><div class="fat"><b style="width:${f}%"></b></div></div>
+    </div>`).join('');
+  document.querySelectorAll('.pt').forEach(paint);
+  const s = new URLSearchParams(location.search).get('s');
+  document.querySelectorAll('.screen').forEach((el, i) => { if (!s || String(i + 1) === s) el.classList.add('on'); });
+</script>
+</body>
+</html>
