@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OFFSHORE 襲撃のモック</title>
+<style>
+@font-face { font-family: 'DotGothic16'; src: url('../../src/assets/fonts/DotGothic16.woff2') format('woff2'); }
+:root { --bg:#0b1e2d; --panel:#102638; --line:#1f3a4f; --chip:#132c40; --text:#f2eee4; --muted:#a9b8c4; --accent:#e8a04a; --bad:#e2553f; --good:#7fd08a; --teal:#4fd1c5; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #000; font-family: 'DotGothic16', monospace; color: var(--text); }
+.screen { width: 100vw; height: 390px; background: var(--bg); position: relative; overflow: hidden; display: none; flex-direction: column; }
+.screen.on { display: flex; }
+.top { display: flex; gap: 4px; padding: 4px; border-bottom: 1px solid var(--line); overflow: hidden; }
+.chip { background: var(--chip); padding: 3px 6px; font-size: 13px; white-space: nowrap; display: flex; align-items: center; gap: 3px; }
+.chip i { width: 7px; height: 7px; display: inline-block; }
+.date { background: #1d3a52; color: var(--accent); }
+.raid { background: #3a1a17; color: #ffb3a6; }
+.raid.hot { background: #6b1d16; color: #fff; }
+.main { flex: 1; display: flex; min-height: 0; }
+.left { flex: 1; padding: 8px 10px; overflow: hidden; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.right { width: 190px; background: var(--panel); border-left: 2px solid var(--line); padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+h2 { font-size: 16px; font-weight: normal; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+h2 small { font-size: 11px; color: var(--muted); }
+.muted { color: var(--muted); font-size: 12px; }
+.kv { display: flex; justify-content: space-between; font-size: 13px; }
+.tabs { display: flex; justify-content: center; gap: 6px; border-top: 2px solid var(--line); padding: 4px; }
+.tab { width: 84px; text-align: center; font-size: 15px; padding: 4px 0; color: var(--muted); }
+.tab.on { color: var(--accent); border: 1px solid var(--accent); }
+.btn { background: #1d3a52; border: 2px solid var(--accent); color: var(--accent); text-align: center; padding: 6px; font-size: 16px; }
+.btn.solid { background: var(--accent); color: #1a1006; }
+.btn.red { background: #a8322a; border-color: #a8322a; color: #fff; }
+.btn small { display: block; font-size: 11px; color: var(--text); }
+.btn.solid small { color: #3a2508; }
+.bad { color: #ff9b8c; } .good { color: var(--good); } .gold { color: #ffd84a; }
+
+/* 予告のカード */
+.warn { border: 2px solid #a8322a; background: #2a1412; padding: 8px 10px; display: flex; gap: 12px; }
+.warn .big { font-size: 28px; color: #ff8f7a; line-height: 1; }
+.warn .t { flex: 1; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.tag { display: inline-block; font-size: 12px; border: 1px solid currentColor; padding: 0 5px; margin-right: 4px; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.card { background: var(--panel); border: 1px solid var(--line); padding: 6px 8px; }
+.card h3 { font-size: 15px; font-weight: normal; display: flex; justify-content: space-between; }
+.card p { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.card.target { border-color: #a8322a; }
+.lv { color: var(--accent); font-size: 12px; }
+
+/* 持ち場 */
+.posts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; flex: 1; min-height: 0; }
+.post { background: var(--panel); border: 1px solid var(--line); padding: 5px; display: flex; flex-direction: column; gap: 4px; }
+.post h3 { font-size: 14px; font-weight: normal; display: flex; justify-content: space-between; align-items: baseline; }
+.post h3 small { font-size: 11px; color: var(--muted); }
+.slot { border: 1px solid var(--line); background: #0d2232; padding: 4px 5px; display: flex; flex-direction: column; gap: 2px; min-height: 58px; }
+.slot.empty { border-style: dashed; align-items: center; justify-content: center; color: var(--muted); font-size: 12px; }
+.slot .nm { font-size: 13px; display: flex; gap: 4px; align-items: center; }
+.slot .sub { font-size: 11px; color: var(--muted); }
+.rk { font-size: 11px; border: 1px solid currentColor; padding: 0 3px; }
+.wslot { border: 1px dashed #5a4a2a; color: #a8905a; font-size: 11px; padding: 3px 5px; text-align: center; }
+.reserve { display: flex; gap: 4px; flex-wrap: wrap; }
+.reserve span { background: var(--chip); border: 1px solid var(--line); font-size: 12px; padding: 2px 6px; }
+
+/* 戦闘 */
+.bhead { display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.bhead .w { color: var(--accent); font-size: 15px; }
+.hpbar { width: 110px; height: 8px; background: #2a1412; display: inline-block; vertical-align: middle; }
+.hpbar b { display: block; height: 100%; background: #e2553f; }
+.bhead .sp { margin-left: auto; display: flex; gap: 4px; }
+.bhead .sp span { border: 1px solid var(--line); padding: 2px 8px; }
+.field { position: relative; flex: 1; background: #3a4048; overflow: hidden; }
+.sea { position: absolute; right: 0; top: 0; bottom: 0; width: 30%; background: repeating-linear-gradient(180deg, #1d4a6b 0 8px, #1a4363 8px 16px); }
+.deck { position: absolute; left: 0; top: 0; bottom: 0; width: 70%; background: #4a5058; }
+.zone { position: absolute; top: 4px; font-size: 11px; color: rgba(255,255,255,.55); }
+.u { position: absolute; width: 26px; height: 26px; border: 2px solid var(--teal); background: #0d2232; color: var(--teal); font-size: 12px; display: flex; align-items: center; justify-content: center; }
+.u .n { position: absolute; top: -15px; left: 50%; transform: translateX(-50%); font-size: 10px; color: #fff; white-space: nowrap; }
+.u.red { border-color: #ff4a3a; color: #ff4a3a; }
+.e { position: absolute; width: 22px; height: 22px; border: 2px solid #e2553f; background: #2a1412; color: #ff8f7a; font-size: 11px; display: flex; align-items: center; justify-content: center; }
+.bag { position: absolute; width: 10px; height: 26px; background: #8a7a50; }
+.target-fac { position: absolute; left: 6px; top: 40%; width: 46px; height: 60px; border: 2px solid #a8322a; background: #2b323a; font-size: 10px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 2px; }
+.bottom { display: grid; grid-template-columns: repeat(4, 1fr) 150px; gap: 4px; padding: 4px; border-top: 2px solid var(--line); }
+.mini { background: var(--panel); border: 1px solid var(--line); padding: 3px 5px; font-size: 11px; }
+.mini b { font-weight: normal; font-size: 12px; }
+.mini .bar { height: 4px; background: #0a1520; margin: 2px 0; }
+.mini .bar i { display: block; height: 100%; background: var(--teal); }
+.mini.red { border-color: #ff4a3a; }
+.mini.red .bar i { background: #ff4a3a; }
+
+/* 合間 */
+.row { display: flex; gap: 6px; align-items: center; background: var(--panel); border: 1px solid var(--line); padding: 4px 6px; font-size: 13px; }
+.row.red { border-color: #ff4a3a; background: #2a1412; }
+.row .nm { width: 110px; }
+.row .st { width: 90px; font-size: 12px; }
+.row .am { flex: 1; font-size: 12px; color: var(--muted); }
+.row .bt { border: 1px solid var(--accent); color: var(--accent); font-size: 12px; padding: 2px 8px; }
+.row .bt.red { border-color: #ff4a3a; color: #ff8f7a; }
+
+/* 結果 */
+.res { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.wv { display: flex; gap: 4px; }
+.wv span { flex: 1; text-align: center; border: 1px solid var(--line); padding: 4px 0; font-size: 13px; }
+.wv span.ok { border-color: var(--good); color: var(--good); }
+.wv span.ng { border-color: #ff4a3a; color: #ff8f7a; }
+</style>
+</head>
+<body>
+
+<!-- 1. 予告（本部の画面の上に出る） -->
+<section class="screen" id="s1">
+  <div class="top">
+    <div class="chip date">2月 第2週</div>
+    <div class="chip raid hot">襲撃まで 3週</div>
+    <div class="chip"><i style="background:#f2c94c"></i>資金 3,200</div>
+    <div class="chip"><i style="background:#9aa7b1"></i>鋼材 1,840</div>
+    <div class="chip"><i style="background:#e2553f"></i>弾薬 6,400</div>
+    <div class="chip"><i style="background:#e85d8a"></i>救急 22</div>
+    <div class="chip"><i style="background:#c9a3ff"></i>名声 75</div>
+  </div>
+  <div class="main">
+    <div class="left">
+      <div class="warn">
+        <div class="big">3週</div>
+        <div class="t">
+          <div>第1夜の襲撃　<span class="muted">3月 第1週</span></div>
+          <div><span class="tag bad">歩兵が多い</span><span class="tag bad">ウェーブ 3</span></div>
+          <div>狙われる：<b class="bad">兵器工廠</b>　<span class="muted">負けると修理まで弾薬が作れない</span></div>
+        </div>
+      </div>
+      <h2>本部の施設 <small>工事 0/2件</small></h2>
+      <div class="grid">
+        <div class="card"><h3>司令部 <span class="lv">Lv2</span></h3><p>資金 +80/週・鋼材 +27/週</p></div>
+        <div class="card target"><h3>兵器工廠 <span class="lv">Lv1</span></h3><p class="bad">襲撃で狙われる</p></div>
+        <div class="card"><h3>医療棟 <span class="lv">Lv1</span></h3><p>救急キット +3/週</p></div>
+        <div class="card"><h3>採掘リグ <span class="lv">Lv1</span></h3><p>鋼材 +20/週</p></div>
+      </div>
+    </div>
+    <div class="right">
+      <h2>襲撃に備える</h2>
+      <p class="muted">襲撃の週になったら、持ち場を決めて迎え撃つ</p>
+      <div class="kv"><span>弾薬</span><span>6,400発</span></div>
+      <div class="kv"><span>救急</span><span>22</span></div>
+      <div class="kv"><span>出せる隊員</span><span>6人</span></div>
+      <p class="muted" style="margin-top:auto">ためた弾とキットは、襲撃でまとめて使う</p>
+    </div>
+  </div>
+  <div class="tabs"><div class="tab on">本部</div><div class="tab">任務</div><div class="tab">人材</div><div class="tab">装備</div></div>
+</section>
+
+<!-- 2. 持ち場の配置 -->
+<section class="screen" id="s2">
+  <div class="top">
+    <div class="chip date">3月 第1週</div>
+    <div class="chip raid hot">襲撃の夜</div>
+    <div class="chip"><i style="background:#e2553f"></i>弾薬 6,400</div>
+    <div class="chip"><i style="background:#e85d8a"></i>救急 22</div>
+  </div>
+  <div class="main">
+    <div class="left">
+      <h2>持ち場 <small>第1夜・ウェーブ3・歩兵が多い</small></h2>
+      <div class="posts">
+        <div class="post">
+          <h3>桟橋 <small>前衛・2人</small></h3>
+          <div class="slot"><div class="nm"><span class="rk" style="color:#4fd1c5">B</span>カンザキ</div><div class="sub">SMG・弾倉 10・キット 1</div></div>
+          <div class="slot"><div class="nm"><span class="rk" style="color:#8fc1dc">C</span>ロペス</div><div class="sub">SMG・弾倉 10・キット 1</div></div>
+          <div class="wslot">兵器の枠（あとで）</div>
+        </div>
+        <div class="post">
+          <h3>機銃座 <small>中衛・2人</small></h3>
+          <div class="slot"><div class="nm"><span class="rk" style="color:#4fd1c5">B</span>ジョンソン</div><div class="sub">AR・弾倉 8・キット 1</div></div>
+          <div class="slot empty">＋ 置く</div>
+          <div class="wslot">兵器の枠（あとで）</div>
+        </div>
+        <div class="post">
+          <h3>屋上 <small>後衛・2人</small></h3>
+          <div class="slot"><div class="nm"><span class="rk" style="color:#8fc1dc">C</span>オコンクォ</div><div class="sub">機関銃・弾倉 4・キット 1</div></div>
+          <div class="slot"><div class="nm"><span class="rk" style="color:#8fc1dc">C</span>ガルニエ</div><div class="sub">DMR・弾倉 12・キット 1</div></div>
+          <div class="wslot">兵器の枠（あとで）</div>
+        </div>
+      </div>
+      <div class="reserve"><span class="muted" style="background:none;border:none;padding:0">控え</span><span>コワルスキ</span><span>デュボワ</span></div>
+    </div>
+    <div class="right">
+      <h2>迎え撃つ</h2>
+      <div class="kv"><span>持ち場</span><span>5 / 6人</span></div>
+      <div class="kv"><span>持ち出す弾</span><span>1,820発</span></div>
+      <div class="kv"><span>倉庫に残る弾</span><span>4,580発</span></div>
+      <p class="muted">控えは合間に交代できる。残りの弾とキットは合間に補給できる</p>
+      <div class="btn solid" style="margin-top:auto">迎え撃つ<small>ウェーブ 1 / 3</small></div>
+    </div>
+  </div>
+</section>
+
+<!-- 3. 戦闘中 -->
+<section class="screen" id="s3">
+  <div class="bhead">
+    <span class="w">ウェーブ 2 / 3</span>
+    <span>兵器工廠 <span class="hpbar"><b style="width:72%"></b></span></span>
+    <span>敵 残り 9</span>
+    <span class="sp"><span>×1</span><span>×2</span><span class="bad">撤退</span></span>
+  </div>
+  <div class="field">
+    <div class="deck"></div>
+    <div class="sea"></div>
+    <span class="zone" style="left:6px">基地</span>
+    <span class="zone" style="left:40%">桟橋</span>
+    <span class="zone" style="right:6px">海</span>
+    <div class="target-fac">工廠</div>
+    <div class="u" style="left:16%;top:22%"><span class="n">オコンクォ</span>機</div>
+    <div class="u" style="left:16%;top:62%"><span class="n">ガルニエ</span>精</div>
+    <div class="u" style="left:34%;top:40%"><span class="n">ジョンソン</span>小</div>
+    <div class="bag" style="left:57%;top:26%"></div>
+    <div class="bag" style="left:57%;top:60%"></div>
+    <div class="u" style="left:52%;top:24%"><span class="n">カンザキ</span>短</div>
+    <div class="u red" style="left:52%;top:62%"><span class="n">ロペス</span>短</div>
+    <div class="e" style="left:72%;top:20%">歩</div>
+    <div class="e" style="left:78%;top:46%">歩</div>
+    <div class="e" style="left:84%;top:66%">歩</div>
+    <div class="e" style="left:90%;top:32%">歩</div>
+  </div>
+  <div class="bottom">
+    <div class="mini"><b>カンザキ</b><div class="bar"><i style="width:80%"></i></div>弾 188・キット1</div>
+    <div class="mini red"><b class="bad">ロペス 瀕死</b><div class="bar"><i style="width:12%"></i></div>弾 120・キット0</div>
+    <div class="mini"><b>ジョンソン</b><div class="bar"><i style="width:95%"></i></div>弾 210・キット1</div>
+    <div class="mini"><b>オコンクォ</b><div class="bar"><i style="width:100%"></i></div>弾 260・キット1</div>
+    <div class="btn" style="font-size:13px;padding:4px">隠れる・回復<small>隊員を選ぶ</small></div>
+  </div>
+</section>
+
+<!-- 4. ウェーブの合間 -->
+<section class="screen" id="s4">
+  <div class="top">
+    <div class="chip raid hot">ウェーブ 2 を撃退</div>
+    <div class="chip"><i style="background:#e2553f"></i>倉庫の弾 4,580</div>
+    <div class="chip"><i style="background:#e85d8a"></i>救急 20</div>
+    <div class="chip">兵器工廠 72%</div>
+  </div>
+  <div class="main">
+    <div class="left">
+      <h2>合間 <small>次はウェーブ 3（最後）</small></h2>
+      <div class="row red"><span class="nm bad">ロペス</span><span class="st bad">瀕死 12%</span><span class="am">このまま出して倒れると戦死</span><span class="bt red">下げる</span><span class="bt">救護所</span></div>
+      <div class="row"><span class="nm">カンザキ</span><span class="st">HP 80%</span><span class="am">弾倉 3 / 10</span><span class="bt">補給</span></div>
+      <div class="row"><span class="nm">ジョンソン</span><span class="st">HP 95%</span><span class="am">弾倉 5 / 8</span><span class="bt">補給</span></div>
+      <div class="row"><span class="nm">オコンクォ</span><span class="st">HP 100%</span><span class="am">弾倉 2 / 4</span><span class="bt">補給</span></div>
+      <div class="row"><span class="nm">ガルニエ</span><span class="st">HP 64%</span><span class="am">弾倉 7 / 12</span><span class="bt">補給</span></div>
+      <div class="reserve"><span class="muted" style="background:none;border:none;padding:0">控え</span><span>コワルスキ（交代できる）</span><span>デュボワ（交代できる）</span></div>
+    </div>
+    <div class="right">
+      <h2>準備</h2>
+      <div class="btn">全員に補給<small>弾 −640発</small></div>
+      <p class="muted">救護所：キット1つで HP を半分まで戻す</p>
+      <div class="btn solid" style="margin-top:auto">次のウェーブへ</div>
+      <div class="btn" style="border-color:#a8322a;color:#ff8f7a">撤退する<small>工廠は壊れるが、人は守れる</small></div>
+    </div>
+  </div>
+</section>
+
+<!-- 5. 結果 -->
+<section class="screen" id="s5">
+  <div class="top">
+    <div class="chip date">3月 第1週</div>
+    <div class="chip raid">次の襲撃まで 8週</div>
+  </div>
+  <div class="main">
+    <div class="left">
+      <h2>第1夜　撃退 <small>兵器工廠は無事</small></h2>
+      <div class="wv"><span class="ok">ウェーブ1</span><span class="ok">ウェーブ2</span><span class="ok">ウェーブ3</span></div>
+      <div class="res">
+        <div class="card"><h3>報酬</h3><p class="gold">改造パーツ +3（全撃退 +1）</p><p class="gold">名声 +30</p></div>
+        <div class="card"><h3>使ったもの</h3><p>弾 −2,940発</p><p>救急キット −6</p></div>
+        <div class="card"><h3>隊員</h3><p>戦死 なし</p><p>重傷 ロペス（3週）</p></div>
+        <div class="card"><h3>施設</h3><p>兵器工廠 HP 72%（次の週までに直る）</p></div>
+      </div>
+    </div>
+    <div class="right">
+      <h2>撃退</h2>
+      <p class="muted">襲撃でしか手に入らない改造パーツで、装備を改造できる（あとで作る）</p>
+      <div class="btn solid" style="margin-top:auto">本部へ戻る</div>
+    </div>
+  </div>
+</section>
+
+<script>
+  const s = new URLSearchParams(location.search).get('s');
+  document.querySelectorAll('.screen').forEach((el, i) => { if (!s || String(i + 1) === s) el.classList.add('on'); });
+</script>
+</body>
+</html>

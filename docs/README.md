@@ -10,6 +10,7 @@ OFFSHORE の決定事項・設計・デザインは、ここにあるものが�
 | spec/scout-research-raid.md | ゲームの輪：暦・スカウト・研究・襲撃・副官・防衛兵器 |
 | spec/characters.md | 隊員の部隊・キャラの一覧、スカウト（案） |
 | spec/research.md | 研究（装備のガチャ）と副官の効果 |
+| spec/raid.md | 襲撃（案） |
 | spec/dispatch-and-defense.md | 派遣と施設防衛（襲撃のC案の元） |
 | design/ | 画面のモック |
 

@@ -23,7 +23,7 @@
 1. 暦：済み（12/10）。モックは design/calendar-mock.html
 2. 隊員の作り直しとスカウト：済み（12/11）。spec/characters.md
 3. 研究と副官：済み（12/11）。spec/research.md
-4. 襲撃（ops/sortie.ts を土台に。古い battle.ts・defense.ts を片づける）← 次はここ。先にモック
+4. 襲撃（ops/sortie.ts を土台に。古い battle.ts・defense.ts を片づける）← 今ここ。案は spec/raid.md、モックは design/raid-mock.html。返事待ち
 5. 防衛兵器と設備
 6. 改造
 1・2・4 は作る前にモックを見せる。その他の未決は spec/scout-research-raid.md の「未決」にある
