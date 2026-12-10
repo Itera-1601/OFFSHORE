@@ -528,3 +528,15 @@ small.low, .low { color: #ff8f7a; font-size: calc(10.5px * var(--u)); }
 .dup-tag { color: #ffd84a; margin: 0; font-size: calc(11px * var(--u)); }
 .reveal .choice { display: flex; flex-direction: column; gap: calc(4px * var(--u)); margin-top: auto; }
 .reveal .primary.pbig { margin-top: auto; }
+
+/* ───────── 研究 ───────── */
+.rs-adj { font-size: calc(12px * var(--u)); }
+.rs-adj b { font-weight: 400; color: var(--accent); }
+.rs-sizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: calc(5px * var(--u)); }
+.rs-size { display: flex; flex-direction: column; align-items: flex-start; gap: calc(3px * var(--u)); text-align: left; background: var(--panel); border: calc(1px * var(--u)) solid var(--line); color: var(--text); padding: calc(6px * var(--u)); font-family: inherit; }
+.rs-size.on { border: calc(2px * var(--u)) solid var(--accent); }
+.rs-size > b { font-weight: 400; font-size: calc(14px * var(--u)); }
+.rs-size .cost { font-size: calc(10px * var(--u)); }
+.rs-tiers { display: flex; flex-direction: column; font-size: calc(10.5px * var(--u)); color: #ffd84a; }
+.rs-result { display: flex; flex-direction: column; gap: calc(1px * var(--u)); border: calc(1px * var(--u)) solid var(--accent); padding: calc(5px * var(--u)); }
+.rs-result b { font-weight: 400; font-size: calc(14px * var(--u)); }

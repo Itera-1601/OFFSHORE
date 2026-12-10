@@ -5,6 +5,8 @@ import {
 import { createDefense, defenseSetup } from './core/defense';
 import { closeWeekReport, endWeek } from './core/calendar';
 import { resolveScout, scout, setAdjutant, type ScoutOutcome } from './core/scout';
+import { research, type ResearchSize } from './core/research';
+import type { ItemDef } from './core/ops/equipment';
 import {
   MIN_SORTIE_HP, applyBattle, applyDefense, assignDept, buildDefense, busyUnits, crewAtkMult, crewFor, markReportsRead,
   raidDue, setAnalysisTarget, startDispatch, upgradeDefense, createInitialState, fastForward, levelOf, resolveRecon, sortieBlocker,
@@ -662,6 +664,18 @@ class Store {
       this.save();
       this.toast(`${ITEM[id].name}を作った`);
     }
+  }
+
+  /** 研究する。出た装備を返す（できなければ null） */
+  research(size: ResearchSize): { item: ItemDef; isNew: boolean } | null {
+    const r = research(this.snap.game, size, [Math.random(), Math.random(), Math.random(), Math.random()]);
+    if (!r.ok) {
+      this.toast(r.reason, true);
+      return null;
+    }
+    this.setGame(r.state);
+    this.save();
+    return { item: r.item, isNew: r.isNew };
   }
 
   scrapItem(id: string) {

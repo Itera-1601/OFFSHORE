@@ -3,16 +3,18 @@ import { useState } from 'react';
 import { levelOf } from '../core/game';
 import { GUNS, ROLE_OF, aptOf, mark, soldierOf } from '../core/ops/gear';
 import {
-  ARMOR_ITEMS, ATTACH_ITEMS, ITEM, ITEMS, PACK_ITEMS, SLOT_NAME, WEAPON_ITEMS, armorOf, attachOf, craftBlocker, craftCost, craftLevel, scrapValue, fitsWeapon, packOf, weaponOf,
+  ARMOR_ITEMS, ATTACH_ITEMS, ITEM, ITEMS, PACK_ITEMS, SLOT_NAME, WEAPON_ITEMS, armorOf, attachOf, scrapValue, fitsWeapon, packOf, weaponOf,
   type AttachDef,
   type ItemDef, type Slot,
 } from '../core/ops/equipment';
 import type { GameState, Resources } from '../core/types';
 import { store, type Snapshot } from '../store';
+import { POSITION_NAME } from '../core/characters';
+import { FAVORED, SIZES, SIZE, adjutantPosition, gunRates, researchBlocker, tierCap, tierRates, type ResearchSize } from '../core/research';
 import { fmtNum, resColor, resName } from './format';
 import { Rank } from './Rank';
 
-type Mode = 'equip' | 'craft' | 'codex';
+type Mode = 'equip' | 'research' | 'stock' | 'codex';
 
 const stars = (n: number) => '★'.repeat(n);
 
@@ -48,6 +50,7 @@ export function GearView({ snap }: { snap: Snapshot }) {
   const [mode, setMode] = useState<Mode>('equip');
   const [mercId, setMercId] = useState<number | null>(null);
   const [itemId, setItemId] = useState<string | null>(null);
+  const [size, setSize] = useState<ResearchSize>('s');
   const merc = game.mercs.find((m) => m.id === mercId) ?? null;
   const item = itemId ? ITEM[itemId] : null;
   return (
@@ -55,15 +58,16 @@ export function GearView({ snap }: { snap: Snapshot }) {
       <section className="center">
         <div className="center-head">
           <div className="modes" role="group" aria-label="装備の画面">
-            {(['equip', 'craft', 'codex'] as Mode[]).map((k) => (
+            {(['equip', 'research', 'stock', 'codex'] as Mode[]).map((k) => (
               <button key={k} type="button" className={`small${mode === k ? ' on' : ''}`} aria-pressed={mode === k} onClick={() => { setMode(k); setItemId(null); }}>
-                {{ equip: '装備編成', craft: '製造', codex: '図鑑' }[k]}
+                {{ equip: '装備編成', research: '研究', stock: '倉庫', codex: '図鑑' }[k]}
               </button>
             ))}
           </div>
           <small>
             {mode === 'equip' && '傭兵を選んで、倉庫の装備と付け替える'}
-            {mode === 'craft' && `兵器工廠 Lv${levelOf(game, 'arsenal')}・強い装備ほど高いレベルが必要`}
+            {mode === 'research' && `兵器工廠 Lv${levelOf(game, 'arsenal')}・★${tierCap(game)}まで出る`}
+            {mode === 'stock' && '余った装備は解体して材料に戻せる'}
             {mode === 'codex' && `図鑑 ${game.codex.length} / ${ITEMS.length}`}
           </small>
         </div>
@@ -88,13 +92,14 @@ export function GearView({ snap }: { snap: Snapshot }) {
             })}
           </div>
         )}
-        {(mode === 'craft' || mode === 'codex') && (
+        {mode === 'research' && <ResearchCenter game={game} size={size} onSize={setSize} />}
+        {(mode === 'stock' || mode === 'codex') && (
           <div className="gearlist">
             {([['weapon', WEAPON_ITEMS], ['attach', ATTACH_ITEMS], ['armor', ARMOR_ITEMS], ['pack', PACK_ITEMS]] as [Slot, ItemDef[]][]).map(([slot, list]) => (
               <div key={slot}>
                 <h3 className="grouphead">{SLOT_NAME[slot]}</h3>
                 <div className="cards">
-                  {list.filter((i) => mode === 'codex' || !i.rare).map((i) => {
+                  {list.filter((i) => (mode === 'codex' ? true : (game.armory[i.id] ?? 0) > 0)).map((i) => {
                     const known = game.codex.includes(i.id);
                     const count = game.armory[i.id] ?? 0;
                     return (
@@ -105,7 +110,7 @@ export function GearView({ snap }: { snap: Snapshot }) {
                         </div>
                         <small className="good">{kindOf(i)}</small>
                         <small>
-                          {mode === 'craft' ? `在庫 ${count}・工廠Lv${craftLevel(i)}` : known ? `${i.year}・${i.origin}` : '手に入れると載る'}
+                          {mode === 'stock' ? `倉庫 ${count}` : known ? `${i.year}・${i.origin}` : '手に入れると載る'}
                         </small>
                       </button>
                     );
@@ -125,13 +130,12 @@ export function GearView({ snap }: { snap: Snapshot }) {
             <p className="desc">アタッチメントは武器に1つ付けられる。武器の種類によって付けられるものが違う。</p>
           </>
         ))}
-        {mode !== 'equip' && (item ? <ItemPanel game={game} item={item} mode={mode} /> : (
+        {mode === 'research' && <ResearchPanel game={game} size={size} />}
+        {(mode === 'stock' || mode === 'codex') && (item ? <ItemPanel game={game} item={item} mode={mode} /> : (
           <>
-            <h1>{mode === 'craft' ? '製造' : '図鑑'}</h1>
+            <h1>{mode === 'stock' ? '倉庫' : '図鑑'}</h1>
             <p className="desc">
-              {mode === 'craft'
-                ? '兵器工廠で資金・鋼材・電子部品から装備を作る。新しく有名な兵器ほど強く、高い工廠のレベルが必要。レアな防具は作れず、任務の報酬でだけ手に入る。'
-                : '一度でも手に入れた装備は、開発の経緯や使われた歴史を読める。'}
+              {mode === 'stock' ? '装備を選ぶと解体できる。' : '手に入れた装備は、開発の経緯や使われた歴史を読める。'}
             </p>
           </>
         ))}
@@ -185,22 +189,17 @@ function ItemPanel({ game, item, mode }: { game: GameState; item: ItemDef; mode:
     return (
       <>
         <h1>？？？</h1>
-        <p className="desc">まだ手に入れていない{SLOT_NAME[item.slot]}。{item.rare ? '任務の報酬でまれに手に入る。' : '製造するか、任務の報酬で手に入る。'}</p>
+        <p className="desc">まだ手に入れていない{SLOT_NAME[item.slot]}。{item.rare ? '任務の報酬でまれに手に入る。' : '研究か、任務の報酬で手に入る。'}</p>
       </>
     );
   }
-  const why = craftBlocker(game, item.id);
   return (
     <>
       <h1>{item.name}</h1>
       <p className="kv">{kindOf(item)}・{stars(item.tier)}{item.rare ? '・レア' : ''}・倉庫 {game.armory[item.id] ?? 0}</p>
       <p className="desc">{itemStats(item)}</p>
-      {mode === 'craft' && (
+      {mode === 'stock' && (
         <>
-          <h2>製造</h2>
-          <Cost game={game} cost={craftCost(item)} />
-          <button type="button" className="primary" disabled={!!why} onClick={() => store.craftItem(item.id)}>作る</button>
-          {why && <p className="reason">{why}</p>}
           <h2>解体</h2>
           <p className="desc">倉庫の1つを解体して、材料の半分を取り戻す（資金は戻らない）。</p>
           <Cost game={game} cost={scrapValue(item)} gain />
@@ -223,4 +222,63 @@ function ItemPanel({ game, item, mode }: { game: GameState; item: ItemDef; mode:
 function kindOf(i: ItemDef): string {
   if (i.slot === 'weapon') return `${GUNS[i.type].name}（${ROLE_OF[i.type]}）`;
   return SLOT_NAME[i.slot];
+}
+
+// ───────── 研究 ─────────
+
+function ResearchCenter({ game, size, onSize }: { game: GameState; size: ResearchSize; onSize: (s: ResearchSize) => void }) {
+  const adj = game.mercs.find((m) => m.id === game.adjutant);
+  const pos = adjutantPosition(game);
+  const gr = gunRates(game);
+  return (
+    <>
+      <div className="rs-adj">
+        副官 <b>{adj ? adj.name : 'なし'}</b>
+        {pos && <>（{POSITION_NAME[pos]}）→ 出やすい：<span className="good">{FAVORED[pos].map((g) => GUNS[g].name).join('・')}</span></>}
+        {!pos && <span className="desc">　人材の画面で副官を選ぶと、出やすい武器が変わる</span>}
+      </div>
+      <div className="rs-sizes">
+        {SIZES.map((z) => {
+          const t = tierRates(game, z.id);
+          return (
+            <button key={z.id} type="button" className={`rs-size${z.id === size ? ' on' : ''}`} onClick={() => onSize(z.id)}>
+              <b>{z.name}</b>
+              <Cost game={game} cost={z.cost} />
+              <span className="rs-tiers">
+                {t.map((p, i) => (p > 0 ? <span key={i}>{'★'.repeat(i + 1)} {p}%</span> : null))}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="desc">出るもの：武器 55%・アタッチメント 20%・防具 15%・バックパック 10%。武器のうち{' '}
+        {(Object.keys(gr) as (keyof typeof gr)[]).filter((g) => g !== 'hg').map((g) => `${GUNS[g].short} ${Math.round(gr[g] * 100)}%`).join('・')}
+      </p>
+    </>
+  );
+}
+
+function ResearchPanel({ game, size }: { game: GameState; size: ResearchSize }) {
+  const [last, setLast] = useState<{ item: ItemDef; isNew: boolean } | null>(null);
+  const why = researchBlocker(game, size);
+  return (
+    <>
+      <h1>研究</h1>
+      <p className="kv">{SIZE[size].name}</p>
+      <Cost game={game} cost={SIZE[size].cost} />
+      {why && <p className="reason">{why}</p>}
+      {last && (
+        <div className="rs-result">
+          <small>{last.isNew ? <span className="new-tag">新しい！</span> : '手に入れた'}</small>
+          <b>{last.item.name}</b>
+          <span className="stars">{stars(last.item.tier)}</span>
+          <small className="good">{kindOf(last.item)}</small>
+          <small>倉庫 {game.armory[last.item.id] ?? 0}</small>
+        </div>
+      )}
+      <button type="button" className="primary pbig to-bottom" disabled={!!why} onClick={() => setLast(store.research(size))}>
+        研究する
+      </button>
+    </>
+  );
 }
