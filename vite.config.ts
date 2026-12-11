@@ -26,5 +26,8 @@ export default defineConfig({
       },
     }),
   ],
-  build: { chunkSizeWarningLimit: 2000 },
+  build: {
+    chunkSizeWarningLimit: 2000,
+    rollupOptions: { input: { main: 'index.html', td: 'td.html' } },
+  },
 });
