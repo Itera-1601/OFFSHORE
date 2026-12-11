@@ -1,6 +1,20 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+import type { Plugin } from 'vite';
+
+/** TD試作（td.html）は、ホーム画面に追加したとき td.html が開くよう、専用の manifest を使う */
+const tdManifest = (): Plugin => ({
+  name: 'td-manifest',
+  enforce: 'post',
+  transformIndexHtml: {
+    order: 'post',
+    handler(html, ctx) {
+      if (!ctx.path.endsWith('td.html')) return html;
+      return html.replace(/href="[^"]*manifest\.webmanifest"/, 'href="./td.webmanifest"');
+    },
+  },
+});
 
 export default defineConfig({
   base: './',
@@ -8,7 +22,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg'],
+      includeAssets: ['icon.svg', 'td.webmanifest'],
       manifest: {
         name: 'OFFSHORE',
         short_name: 'OFFSHORE',
@@ -17,6 +31,7 @@ export default defineConfig({
         background_color: '#0B1E2D',
         display: 'fullscreen',
         orientation: 'landscape',
+        id: './',
         start_url: './',
         icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
       },
@@ -25,6 +40,7 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
       },
     }),
+    tdManifest(),
   ],
   build: {
     chunkSizeWarningLimit: 2000,

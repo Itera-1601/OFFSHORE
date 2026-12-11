@@ -1,0 +1,14 @@
+{
+  "id": "./td.html",
+  "name": "OFFSHORE TD 試作",
+  "short_name": "OFFSHORE TD",
+  "description": "OFFSHORE タワーディフェンス版の試作",
+  "start_url": "./td.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0B1E2D",
+  "theme_color": "#0B1E2D",
+  "lang": "ja",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
