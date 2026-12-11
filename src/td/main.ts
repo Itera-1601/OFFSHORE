@@ -200,6 +200,7 @@ function renderOver() {
     const f = forecast(g);
     h += `<div class="fc">今夜の予報（諜報：中）<br>規模 <b>${f.size}</b> ／ <b>${f.lean}</b>${f.big ? '<br><b>大襲撃・隊長が来る</b>' : ''}</div>`;
     if (ui.pop) h += popHtml(ui.pop.side, ui.pop.i);
+    if (hint && performance.now() - hint.at < 2500) h += `<div class="toast">${esc(hint.text)}</div>`;
   }
   if (g.phase === 'raid') {
     const last = g.reports[g.reports.length - 1];
@@ -379,14 +380,23 @@ function confirmReset() {
   return false;
 }
 
+let hint: { text: string; at: number } | null = null;
+
 /** 甲板のマスをタップしたとき（建築中だけ） */
 function tapField(px: number, py: number) {
   if (g.phase !== 'build') return;
   const hit = screenToCell(px, py);
   if (!hit) {
     ui.pop = null;
+    hint = { text: '甲板の上のマスをタップしてください', at: performance.now() };
     renderUI();
     return;
+  }
+  if (!g.cells[key(hit.side)][hit.i] && ui.item && g.money < ITEMS[ui.item].cost) {
+    hint = { text: 'お金が足りません', at: performance.now() };
+  }
+  if (!g.cells[key(hit.side)][hit.i] && !ui.item) {
+    hint = { text: '下で置く物を選んでください', at: performance.now() };
   }
   const st = g.cells[key(hit.side)][hit.i];
   if (st) ui.pop = { side: hit.side, i: hit.i };
@@ -399,17 +409,23 @@ function tapField(px: number, py: number) {
 }
 
 // ドラッグ（スワイプ）で左右に動かす。少ししか動かなければタップ
+// タップは click で受ける（iPhone の Safari でも確実に届くため）。ドラッグした直後の click は無視する
 let drag: { id: number; x0: number; cam0: number; moved: boolean } | null = null;
+let draggedAt = 0;
+const DRAG_PX = 14;
 cv.addEventListener('pointerdown', (ev) => {
   drag = { id: ev.pointerId, x0: ev.clientX, cam0: cam, moved: false };
-  cv.setPointerCapture(ev.pointerId);
 });
 cv.addEventListener('pointermove', (ev) => {
   if (!drag || drag.id !== ev.pointerId) return;
   const dx = ev.clientX - drag.x0;
-  if (Math.abs(dx) > 8) drag.moved = true;
+  if (!drag.moved && Math.abs(dx) > DRAG_PX) {
+    drag.moved = true;
+    drag.x0 = ev.clientX;
+    drag.cam0 = cam;
+  }
   if (drag.moved) {
-    setCam(drag.cam0 - dx / view.scale);
+    setCam(drag.cam0 - (ev.clientX - drag.x0) / view.scale);
     if (ui.pop) {
       ui.pop = null;
       renderUI();
@@ -418,14 +434,15 @@ cv.addEventListener('pointermove', (ev) => {
 });
 const endDrag = (ev: PointerEvent) => {
   if (!drag || drag.id !== ev.pointerId) return;
-  const moved = drag.moved;
+  if (drag.moved) draggedAt = performance.now();
   drag = null;
-  if (!moved) {
-    const r = cv.getBoundingClientRect();
-    tapField(ev.clientX - r.left, ev.clientY - r.top);
-  }
 };
 cv.addEventListener('pointerup', endDrag);
+cv.addEventListener('click', (ev) => {
+  if (performance.now() - draggedAt < 300) return;
+  const r = cv.getBoundingClientRect();
+  tapField(ev.clientX - r.left, ev.clientY - r.top);
+});
 cv.addEventListener('pointercancel', () => (drag = null));
 // PC：ホイールでも左右に動かす
 cv.addEventListener(
@@ -482,7 +499,7 @@ function cellToScreen(side: Side, i: number) {
   return { x: sx(cellX(side, i)), y: view.deckY };
 }
 function screenToCell(px: number, py: number): { side: Side; i: number } | null {
-  if (py < view.deckY - view.scale * 2.4 || py > view.deckY + view.scale * 0.8) return null;
+  if (py < view.deckY - view.scale * 3 || py > view.deckY + view.scale * 1.5) return null;
   const x = (px - view.ox) / view.scale + cam;
   const side: Side = x < 0 ? -1 : 1;
   const i = Math.round(Math.abs(x) - CELL0);
