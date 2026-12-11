@@ -703,8 +703,10 @@ async function boot() {
   } catch {
     /* フォントが読めなくても続ける */
   }
-  resize();
   renderUI();
+  resize();
+  // 下の操作欄の高さが変わる（建築と襲撃で違う）たびに、戦場の大きさを測り直す
+  new ResizeObserver(() => resize()).observe(field);
   requestAnimationFrame(loop);
 }
 boot();
