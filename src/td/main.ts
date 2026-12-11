@@ -203,13 +203,13 @@ function renderOver() {
   }
   if (g.phase === 'raid') {
     const last = g.reports[g.reports.length - 1];
-    if (last && g.raid && g.raid.t - last.t < 5) h += `<div class="toast ${last.kind}">${esc(last.text)}</div>`;
+    if (last && g.raid && g.raid.t - last.t < 5) h += `<div class="toast ${last.kind}" data-act="look" data-side="${last.side ?? 0}">${esc(last.text)}</div>`;
     h += `<button class="logbtn" data-act="log">報告 ${g.reports.length}</button>`;
     if (ui.paused) h += `<div class="pausemark">一時停止中</div>`;
     if (ui.log) {
       h += `<div class="drawer"><h3><span>兵士からの報告${ui.paused ? '（一時停止中）' : ''}</span><button class="tb" data-act="log">✕</button></h3>
         <div class="log">${g.reports
-          .map((r) => `<div class="msg ${r.kind}"><div class="h">${r.side ? sideName(r.side) + ' ・ ' : ''}${Math.floor(r.t)}秒</div>${esc(r.text)}</div>`)
+          .map((r) => `<div class="msg ${r.kind}" data-act="look" data-side="${r.side ?? 0}"><div class="h">${r.side ? sideName(r.side) + ' ・ ' : ''}${Math.floor(r.t)}秒</div>${esc(r.text)}</div>`)
           .reverse()
           .join('')}</div></div>`;
     }
@@ -232,6 +232,8 @@ function renderOver() {
       <div class="note">試作はここまで。${won ? '大襲撃も越えました。' : ''}</div>
       <button class="cb go" data-act="reset">最初から</button></div></div>`;
   }
+  if (g.phase === 'build' || g.phase === 'raid')
+    h += `<div class="nav"><button class="tb" data-act="look" data-side="-1">◀ 左</button><button class="tb" data-act="look" data-side="0">本部</button><button class="tb" data-act="look" data-side="1">右 ▶</button></div>`;
   over.innerHTML = h;
 }
 
@@ -348,6 +350,10 @@ app.addEventListener('click', (ev) => {
       if (ui.pop) sell(g, ui.pop.side, ui.pop.i);
       ui.pop = null;
       break;
+    case 'look':
+      lookAt(Number(el.dataset.side) as Side | 0);
+      if (ui.log && el.classList.contains('msg')) ui.log = false;
+      break;
     case 'closepop':
       ui.pop = null;
       break;
@@ -373,10 +379,10 @@ function confirmReset() {
   return false;
 }
 
-cv.addEventListener('pointerdown', (ev) => {
+/** 甲板のマスをタップしたとき（建築中だけ） */
+function tapField(px: number, py: number) {
   if (g.phase !== 'build') return;
-  const r = cv.getBoundingClientRect();
-  const hit = screenToCell(ev.clientX - r.left, ev.clientY - r.top);
+  const hit = screenToCell(px, py);
   if (!hit) {
     ui.pop = null;
     renderUI();
@@ -390,10 +396,69 @@ cv.addEventListener('pointerdown', (ev) => {
     save();
   } else ui.pop = null;
   renderUI();
+}
+
+// ドラッグ（スワイプ）で左右に動かす。少ししか動かなければタップ
+let drag: { id: number; x0: number; cam0: number; moved: boolean } | null = null;
+cv.addEventListener('pointerdown', (ev) => {
+  drag = { id: ev.pointerId, x0: ev.clientX, cam0: cam, moved: false };
+  cv.setPointerCapture(ev.pointerId);
 });
+cv.addEventListener('pointermove', (ev) => {
+  if (!drag || drag.id !== ev.pointerId) return;
+  const dx = ev.clientX - drag.x0;
+  if (Math.abs(dx) > 8) drag.moved = true;
+  if (drag.moved) {
+    setCam(drag.cam0 - dx / view.scale);
+    if (ui.pop) {
+      ui.pop = null;
+      renderUI();
+    }
+  }
+});
+const endDrag = (ev: PointerEvent) => {
+  if (!drag || drag.id !== ev.pointerId) return;
+  const moved = drag.moved;
+  drag = null;
+  if (!moved) {
+    const r = cv.getBoundingClientRect();
+    tapField(ev.clientX - r.left, ev.clientY - r.top);
+  }
+};
+cv.addEventListener('pointerup', endDrag);
+cv.addEventListener('pointercancel', () => (drag = null));
+// PC：ホイールでも左右に動かす
+cv.addEventListener(
+  'wheel',
+  (ev) => {
+    ev.preventDefault();
+    const d = Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY;
+    setCam(cam + d / view.scale);
+    if (ui.pop) {
+      ui.pop = null;
+      renderUI();
+    }
+  },
+  { passive: false },
+);
+
+/** 左・本部・右へ画面を動かす（報告を押したときも） */
+function lookAt(side: Side | 0) {
+  camTarget = side === 0 ? 0 : side * (CELL0 + g.cellCount * 0.55);
+}
 
 /* ───────── 描画 ───────── */
 let view = { scale: 20, ox: 0, deckY: 0, w: 0, h: 0 };
+/** 画面の真ん中にくる世界の x（マス） */
+let cam = 0;
+let camTarget: number | null = null;
+const worldHalf = () => deckEdge(g) + SEA_GAP + 1.5;
+function setCam(x: number) {
+  const half = view.w / 2 / view.scale;
+  const lim = Math.max(0, worldHalf() - half);
+  cam = Math.max(-lim, Math.min(lim, x));
+  camTarget = null;
+}
 
 function resize() {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -402,22 +467,23 @@ function resize() {
   cv.width = Math.round(w * dpr);
   cv.height = Math.round(h * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const xMax = deckEdge(g) + SEA_GAP + 1.5;
-  const scale = Math.min(w / (2 * xMax), h / 6.5);
-  view = { scale, ox: w / 2, deckY: h * 0.6, w, h };
+  // 高さに合わせて大きく描く。世界全体が収まるなら、それより大きくはしない
+  const scale = Math.max(w / (2 * worldHalf()), Math.min(h / 5, w / 12));
+  view = { scale, ox: w / 2, deckY: h * 0.68, w, h };
+  setCam(cam);
 }
 window.addEventListener('resize', () => {
   resize();
   renderUI();
 });
 
-const sx = (x: number) => view.ox + x * view.scale;
+const sx = (x: number) => view.ox + (x - cam) * view.scale;
 function cellToScreen(side: Side, i: number) {
   return { x: sx(cellX(side, i)), y: view.deckY };
 }
 function screenToCell(px: number, py: number): { side: Side; i: number } | null {
-  if (py < view.deckY - view.scale * 3 || py > view.deckY + view.scale * 1.2) return null;
-  const x = (px - view.ox) / view.scale;
+  if (py < view.deckY - view.scale * 2.4 || py > view.deckY + view.scale * 0.8) return null;
+  const x = (px - view.ox) / view.scale + cam;
   const side: Side = x < 0 ? -1 : 1;
   const i = Math.round(Math.abs(x) - CELL0);
   if (i < 0 || i >= g.cellCount) return null;
@@ -567,14 +633,26 @@ function draw(now: number) {
     }
   }
 
-  // 左右の目印
-  ctx.fillStyle = 'rgba(255,255,255,.55)';
-  ctx.font = `${Math.max(10, u * 0.45)}px DotGothic16, monospace`;
-  ctx.textAlign = 'left';
-  ctx.fillText('◀ 左', 6, h - 8);
-  ctx.textAlign = 'right';
-  ctx.fillText('右 ▶', w - 6, h - 8);
-  ctx.textAlign = 'center';
+  // 全体の小さな地図（どこを見ているか、敵がどちらにいるか）
+  const mmW = Math.min(260, w * 0.36);
+  const mmX = (w - mmW) / 2;
+  const mmY = h - 12;
+  const half = worldHalf();
+  const mx = (x: number) => mmX + ((x + half) / (2 * half)) * mmW;
+  ctx.fillStyle = 'rgba(10,24,36,.85)';
+  ctx.fillRect(mmX - 4, mmY - 6, mmW + 8, 14);
+  ctx.fillStyle = '#8a7a68';
+  ctx.fillRect(mx(-edge), mmY - 1, mx(edge) - mx(-edge), 3);
+  ctx.fillStyle = '#7fd08a';
+  ctx.fillRect(mx(-HQ_HALF), mmY - 4, mx(HQ_HALF) - mx(-HQ_HALF), 6);
+  if (raid) {
+    ctx.fillStyle = '#e2553f';
+    for (const e of raid.enemies) ctx.fillRect(mx(e.x) - 1, mmY - 4, 2, 4);
+  }
+  const vh = view.w / 2 / u;
+  ctx.strokeStyle = '#e8a04a';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(mx(cam - vh), mmY - 6, mx(cam + vh) - mx(cam - vh), 14);
 }
 
 function bar(x: number, y: number, w: number, r: number, color: string) {
@@ -605,9 +683,19 @@ function loop(now: number) {
       renderUI();
     }
   }
+  if (camTarget !== null) {
+    const tgt = camTarget;
+    const before = cam;
+    setCam(cam + (tgt - cam) * Math.min(1, dt * 8));
+    // まだ着いておらず、端で止まってもいなければ続ける
+    if (Math.abs(tgt - cam) > 0.05 && Math.abs(cam - before) > 0.0005) camTarget = tgt;
+  }
   draw(now);
   requestAnimationFrame(loop);
 }
+
+// 画面の確認用（スクショを撮るときにマスの位置を知るため）
+(window as unknown as { __td: unknown }).__td = { cellToScreen, lookAt, get cam() { return cam; } };
 
 async function boot() {
   try {
