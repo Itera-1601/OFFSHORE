@@ -748,6 +748,8 @@ function tapMap(px: number, py: number) {
   if (ui.item && !st) {
     if (canPlace(g, c.x, c.y, ui.item)) {
       place(g, c.x, c.y, ui.item);
+      if (ui.item === 'tower' && !g.soldiers.some((o) => o.state !== 'dead' && o.post.x === c.x && o.post.y === c.y))
+        say('塔は兵士がいないと撃ちません。兵士をタップ → 塔をタップで登らせる');
       ui.pop = null;
       save();
     } else if (isHq(c.x, c.y)) say('本部の上には置けません');
@@ -890,6 +892,21 @@ function drawStruct(x: number, y: number, st: Struct) {
       ctx.textAlign = 'center';
       ctx.fillText(String(st.lv), p.x, p.y + 10 * u);
       if (st.hp < maxHpOf(st)) bar(p.x, p.y - 12 * u, 16 * u, st.hp / maxHpOf(st), '#e8a04a');
+      // 兵士がいない塔は撃たないので「無人」と出す
+      const manned = g.soldiers.some((s) =>
+        s.state !== 'dead' && (g.phase === 'raid' ? onTower(g, s) === st : s.post.x === x && s.post.y === y),
+      );
+      if (!manned) {
+        barQueue.push(() => {
+          ctx.font = `${Math.max(9, 10 * u)}px DotGothic16, monospace`;
+          ctx.textAlign = 'center';
+          const w = ctx.measureText('無人').width + 6;
+          ctx.fillStyle = 'rgba(90,26,20,.9)';
+          ctx.fillRect(p.x - w / 2, p.y - 26 * u, w, 13 * u);
+          ctx.fillStyle = '#ffd0c8';
+          ctx.fillText('無人', p.x, p.y - 16 * u);
+        });
+      }
     }
   }
 }
@@ -1076,13 +1093,21 @@ function draw(now: number) {
   if (raid) {
     ctx.lineWidth = 1.5;
     for (const sh of raid.shots) {
-      const a = toScreen(sh.x1, sh.y1, sh.tower ? towerH() + 8 * u : 8 * u);
+      const a = toScreen(sh.x1, sh.y1, sh.tower ? towerH() + 4 * u : 8 * u);
       const b = toScreen(sh.x2, sh.y2, 8 * u);
       ctx.strokeStyle = sh.enemy ? '#ff8a6a' : '#ffe08a';
+      ctx.lineWidth = sh.tower ? 2.5 : 1.5;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
+      if (sh.tower) {
+        // 塔の銃口の光
+        ctx.fillStyle = '#fff2b0';
+        ctx.beginPath();
+        ctx.arc(a.x, a.y, 4 * u, 0, 7);
+        ctx.fill();
+      }
     }
   }
   // 体力のバーを最後にまとめて描く

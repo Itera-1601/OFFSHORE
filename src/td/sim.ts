@@ -480,6 +480,19 @@ export function startRaid(g: Game) {
   }
   updateFlow(g);
   if (plan.big) report(g, 'info', null, `大襲撃！ ${plan.total}の敵。隊長が来る`);
+  // 兵士のいない塔は撃たない
+  let empty = 0;
+  let where: { x: number; y: number } | null = null;
+  for (let y = 0; y < W; y++)
+    for (let x = 0; x < W; x++) {
+      const st = at(g, x, y);
+      if (st?.kind === 'tower' && st.hp > 0 && !alive(g).some((s) => s.post.x === x && s.post.y === y)) {
+        empty++;
+        where = { x: x + 0.5, y: y + 0.5 };
+      }
+    }
+  if (empty) report(g, 'info', where, `兵士のいない塔が${empty}基。その塔は撃ちません`);
+  if (g.ammo <= 0) report(g, 'ammo', null, '機関銃の弾がありません。塔は撃てず、兵士の小銃だけで戦います');
 }
 
 const alive = (g: Game) => g.soldiers.filter((s) => s.state !== 'dead');
