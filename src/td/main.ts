@@ -480,7 +480,7 @@ const cellAt = (px: number, py: number) => {
 };
 
 function paintAt(px: number, py: number) {
-  const c = cellAt(px, py);
+  const c = ui.item === 'sell' ? (structHit(px, py) ?? cellAt(px, py)) : cellAt(px, py);
   if (!c || !gesture) return;
   const k = `${c.x},${c.y}`;
   if (k === lastPaint) return;
@@ -641,8 +641,50 @@ function soldierNear(px: number, py: number) {
   return best;
 }
 
+/** 置いた物の高さ（絵の上の端まで） */
+function structHeight(st: Struct) {
+  const u = unit();
+  if (st.kind === 'wall') return st.hp <= 0 ? 3 * u : (4 + 1.5 * st.lv) * u;
+  if (st.kind === 'tower') return st.hp <= 0 ? 8 * u : towerH() + 6 * u;
+  return 7 * u;
+}
+function inPoly(px: number, py: number, pts: { x: number; y: number }[]) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const a = pts[i];
+    const b = pts[j];
+    if (a.y > py !== b.y > py && px < ((b.x - a.x) * (py - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+/** 画面のその点に描かれている置いた物（手前の物を優先）。絵のどこをタップしても選べるように */
+function structHit(px: number, py: number) {
+  let best: { x: number; y: number } | null = null;
+  let bestD = -1;
+  for (let y = 0; y < W; y++)
+    for (let x = 0; x < W; x++) {
+      const st = at(g, x, y);
+      if (!st) continue;
+      const h = structHeight(st);
+      const a = toScreen(x, y, h);
+      const b = toScreen(x + 1, y);
+      const bt = toScreen(x + 1, y, h);
+      const c = toScreen(x + 1, y + 1);
+      const d = toScreen(x, y + 1);
+      const dt = toScreen(x, y + 1, h);
+      if (inPoly(px, py, [a, bt, b, c, d, dt]) && x + y > bestD) {
+        bestD = x + y;
+        best = { x, y };
+      }
+    }
+  return best;
+}
+
 function tapMap(px: number, py: number) {
-  const c = cellAt(px, py);
+  const hitStruct = structHit(px, py);
+  const ground = cellAt(px, py);
+  // 置いた物の絵に触れていればその物、そうでなければ地面のマス
+  const c = hitStruct ?? ground;
   if (g.phase === 'raid') {
     const s = g.soldiers.find((o) => o.id === ui.sel);
     if (s && c) {
@@ -767,13 +809,20 @@ function box(x: number, y: number, w: number, d: number, hz: number, top: string
   ctx.lineWidth = 1;
   ctx.stroke();
 }
+/** 体力のバーは建物に隠れないよう、ためておいて最後に描く */
+const barQueue: (() => void)[] = [];
 function bar(cx: number, cy: number, w: number, r: number, color: string) {
+  barQueue.push(() => drawBar(cx, cy, w, r, color));
+}
+function drawBar(cx: number, cy: number, w: number, r: number, color: string) {
   ctx.fillStyle = '#2a3b48';
   ctx.fillRect(cx - w / 2, cy, w, 3);
   ctx.fillStyle = color;
   ctx.fillRect(cx - w / 2, cy, w * Math.max(0, Math.min(1, r)), 3);
 }
-const towerH = () => 30 * unit();
+const towerH = () => 16 * unit();
+/** 本部の高さ（マスにくらべて低く） */
+const HQ_H = 18;
 function soldierLift(s: Soldier) {
   if (g.phase === 'raid') return onTower(g, s) ? towerH() : 0;
   return at(g, s.post.x, s.post.y)?.kind === 'tower' ? towerH() : 0;
@@ -786,10 +835,10 @@ function person(x: number, y: number, lift: number, color: string, edge: string,
   ctx.ellipse(p.x, p.y, 5 * u * k, 2.5 * u * k, 0, 0, 7);
   ctx.fill();
   ctx.fillStyle = color;
-  ctx.fillRect(p.x - 3.5 * u * k, p.y - 14 * u * k, 7 * u * k, 14 * u * k);
+  ctx.fillRect(p.x - 3 * u * k, p.y - 11 * u * k, 6 * u * k, 11 * u * k);
   ctx.strokeStyle = edge;
   ctx.lineWidth = thick;
-  ctx.strokeRect(p.x - 3.5 * u * k, p.y - 14 * u * k, 7 * u * k, 14 * u * k);
+  ctx.strokeRect(p.x - 3 * u * k, p.y - 11 * u * k, 6 * u * k, 11 * u * k);
   return p;
 }
 
@@ -801,7 +850,7 @@ function drawStruct(x: number, y: number, st: Struct) {
       return;
     }
     const low = st.hp < maxHpOf(st) * 0.3;
-    const hz = (8 + 2 * st.lv) * u;
+    const hz = (4 + 1.5 * st.lv) * u;
     box(x + 0.06, y + 0.06, 0.88, 0.88, hz, low ? '#b07050' : WALL_TOP[st.lv - 1], low ? '#7a4030' : WALL_SIDE[st.lv - 1], low ? '#94583c' : WALL_SIDE[st.lv - 1]);
     if (st.hp < maxHpOf(st)) {
       const p = toScreen(x + 0.5, y + 0.5, hz + 6 * u);
@@ -823,11 +872,11 @@ function drawStruct(x: number, y: number, st: Struct) {
     if (!broken) {
       const p = toScreen(x + 0.5, y + 0.5, towerH());
       ctx.fillStyle = '#9fb0bf';
-      ctx.fillRect(p.x - 2 * u, p.y - 6 * u, 16 * u, 4 * u);
+      ctx.fillRect(p.x - 2 * u, p.y - 4 * u, 13 * u, 3 * u);
       ctx.fillStyle = '#e8a04a';
       ctx.font = `${Math.max(9, 10 * u)}px DotGothic16, monospace`;
       ctx.textAlign = 'center';
-      ctx.fillText(String(st.lv), p.x, p.y + 12 * u);
+      ctx.fillText(String(st.lv), p.x, p.y + 10 * u);
       if (st.hp < maxHpOf(st)) bar(p.x, p.y - 12 * u, 16 * u, st.hp / maxHpOf(st), '#e8a04a');
     }
   }
@@ -927,13 +976,13 @@ function draw(now: number) {
   items.push({
     d: HQ.x + HQ.y + HQ.size,
     f: () => {
-      box(HQ.x + 0.05, HQ.y + 0.05, HQ.size - 0.1, HQ.size - 0.1, 44 * u, '#3c6a4e', '#24402e', '#2c4a3a');
-      const p = toScreen(HQ.x + HQ.size / 2, HQ.y + HQ.size / 2, 44 * u);
+      box(HQ.x + 0.1, HQ.y + 0.1, HQ.size - 0.2, HQ.size - 0.2, HQ_H * u, '#3c6a4e', '#24402e', '#2c4a3a');
+      const p = toScreen(HQ.x + HQ.size / 2, HQ.y + HQ.size / 2, HQ_H * u);
       ctx.fillStyle = '#f2eee4';
       ctx.font = `${Math.max(10, 12 * u)}px DotGothic16, monospace`;
       ctx.textAlign = 'center';
       ctx.fillText('本部', p.x, p.y + 4 * u);
-      bar(p.x, p.y - 22 * u, 34 * u, g.hqHp / g.hqMax, '#7fd08a');
+      bar(p.x, p.y - 14 * u, 34 * u, g.hqHp / g.hqMax, '#7fd08a');
     },
   });
   const blink = Math.floor(now / 300) % 2 === 0;
@@ -952,7 +1001,7 @@ function draw(now: number) {
         }
         const isSel = s.id === ui.sel;
         const p = person(x, y, soldierLift(s), soldierLift(s) ? '#9fd8d0' : '#4fd1c5', isSel ? '#e8a04a' : '#c9fff8', 1, isSel ? 3 : 1);
-        if (s.hp < soldierMaxHp(s)) bar(p.x, p.y - 19 * u, 14 * u, s.hp / soldierMaxHp(s), '#7fd08a');
+        if (s.hp < soldierMaxHp(s)) bar(p.x, p.y - 16 * u, 14 * u, s.hp / soldierMaxHp(s), '#7fd08a');
       },
     });
   }
@@ -977,19 +1026,40 @@ function draw(now: number) {
           const p = person(e.x, e.y, e.landed ? 0 : 3 * u, color, '#4a5020', k);
           if (e.kind === 'shield') {
             ctx.fillStyle = '#8a929c';
-            ctx.fillRect(p.x - 7 * u, p.y - 13 * u, 4 * u, 11 * u);
+            ctx.fillRect(p.x - 6 * u, p.y - 10 * u, 3 * u, 9 * u);
           }
           if (e.kind === 'sniper') {
             ctx.fillStyle = '#2a2a2a';
-            ctx.fillRect(p.x - 12 * u, p.y - 10 * u, 12 * u, 2 * u);
+            ctx.fillRect(p.x - 11 * u, p.y - 8 * u, 11 * u, 2 * u);
           }
-          if (e.hp < e.maxHp) bar(p.x, p.y - 18 * u * k, 14 * u, e.hp / e.maxHp, '#e2553f');
+          if (e.hp < e.maxHp) bar(p.x, p.y - 15 * u * k, 14 * u, e.hp / e.maxHp, '#e2553f');
         },
       });
     }
   }
   items.sort((a, b) => a.d - b.d);
   for (const it of items) it.f();
+
+  // 選んだマスの枠は、建物より上に描く
+  const outline = (x: number, y: number) => {
+    const a = toScreen(x, y);
+    const b = toScreen(x + 1, y);
+    const c = toScreen(x + 1, y + 1);
+    const d = toScreen(x, y + 1);
+    ctx.strokeStyle = '#e8a04a';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.lineTo(c.x, c.y);
+    ctx.lineTo(d.x, d.y);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.setLineDash([]);
+  };
+  if (sel) outline(sel.post.x, sel.post.y);
+  if (build && ui.pop) outline(ui.pop.x, ui.pop.y);
 
   if (raid) {
     ctx.lineWidth = 1.5;
@@ -1003,6 +1073,9 @@ function draw(now: number) {
       ctx.stroke();
     }
   }
+  // 体力のバーを最後にまとめて描く
+  for (const f of barQueue) f();
+  barQueue.length = 0;
 }
 
 /* ───────── ループ ───────── */
