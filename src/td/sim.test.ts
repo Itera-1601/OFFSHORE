@@ -80,6 +80,23 @@ describe('TD試作（斜め見下ろし）のシミュレーション', () => {
     expect(upgrade(g, 2, 2)).toBe(true);
   });
 
+  it('崩れた土のうのマスは、建築中は持ち場にできない。襲撃で崩れた所にいた兵士は、終わったら空いたマスへ移る', () => {
+    const g = newGame(8);
+    place(g, 2, 2, 'wall');
+    at(g, 2, 2)!.hp = 0;
+    const s = g.soldiers[0];
+    expect(setPost(g, s.id, 2, 2)).toBe(false);
+    // 襲撃中に崩れた所へ移されて、そのまま終わった場合
+    startRaid(g);
+    s.post = { x: 2, y: 2 };
+    g.raid!.spawns = [];
+    g.raid!.enemies = [];
+    step(g, 0.1);
+    expect(g.phase).toBe('result');
+    expect(s.post).not.toEqual({ x: 2, y: 2 });
+    expect(at(g, s.post.x, s.post.y)?.kind).not.toBe('wall');
+  });
+
   it('弾は発注で買った分だけ。襲撃中にお金は増えない', () => {
     const g = newGame(2);
     const a0 = g.ammo;

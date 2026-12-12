@@ -16,6 +16,7 @@ import {
   buyAmmo,
   canPlace,
   canStand,
+  fixPosts,
   forecast,
   gradeOf,
   hire,
@@ -58,7 +59,11 @@ function load(): Game {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) {
       const g = JSON.parse(raw) as Game;
-      if (g && g.version === 3 && g.phase === 'build' && Array.isArray(g.grid)) return g;
+      if (g && g.version === 3 && g.phase === 'build' && Array.isArray(g.grid)) {
+        // 前の版で土のうに埋まった兵士がいれば、空いたマスへ出す
+        fixPosts(g);
+        return g;
+      }
     }
   } catch {
     /* 読めなければ新しく始める */
@@ -707,7 +712,7 @@ function tapMap(px: number, py: number) {
     if (c && setPost(g, s.id, c.x, c.y)) {
       ui.sel = null;
       save();
-    } else say(c && isHq(c.x, c.y) ? '本部の上には立てません' : c ? '壁の上には立てません（塔なら登れます）' : '拠点の上をタップしてください');
+    } else say(c && isHq(c.x, c.y) ? '本部の上には立てません' : c ? '土のうの上には立てません（崩れていても。塔なら登れます）' : '拠点の上をタップしてください');
     renderUI();
     return;
   }
@@ -719,7 +724,8 @@ function tapMap(px: number, py: number) {
   }
   const st = at(g, c.x, c.y);
   const tapped = soldierNear(px, py);
-  if (!st && tapped && !ui.item) {
+  // 何も選んでいないときは、兵士のタップを置いた物より優先する
+  if (tapped && !ui.item) {
     ui.sel = tapped.id;
     renderUI();
     return;

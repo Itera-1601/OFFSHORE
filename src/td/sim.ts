@@ -388,7 +388,35 @@ export function hire(g: Game) {
 export function canStand(g: Game, x: number, y: number) {
   if (!inGrid(x, y) || isHq(x, y)) return false;
   const st = at(g, x, y);
-  return !(st && st.kind === 'wall' && st.hp > 0);
+  if (!st || st.kind !== 'wall') return true;
+  // 襲撃中は崩れた壁の上なら立てる。建築中は壁のマス（崩れていても）を持ち場にできない（直すと埋まるため）
+  return g.phase === 'raid' && st.hp <= 0;
+}
+
+/** 持ち場が壁のマスになってしまった兵士を、いちばん近い空いたマスへ移す */
+export function fixPosts(g: Game) {
+  const moved: string[] = [];
+  for (const s of g.soldiers) {
+    if (s.state === 'dead') continue;
+    const st = at(g, s.post.x, s.post.y);
+    if (!(st && st.kind === 'wall') && !isHq(s.post.x, s.post.y)) continue;
+    const taken = g.soldiers.filter((o) => o !== s && o.state !== 'dead').map((o) => o.post);
+    let best: { x: number; y: number } | null = null;
+    let bd = Infinity;
+    for (let y = 0; y < W; y++)
+      for (let x = 0; x < W; x++) {
+        if (isHq(x, y) || at(g, x, y)?.kind === 'wall' || taken.some((q) => q.x === x && q.y === y)) continue;
+        const d = Math.hypot(x - s.post.x, y - s.post.y);
+        if (d < bd) ((bd = d), (best = { x, y }));
+      }
+    if (best) {
+      s.post = best;
+      s.x = best.x + 0.5;
+      s.y = best.y + 0.5;
+      moved.push(s.name);
+    }
+  }
+  return moved;
 }
 /** 建築中に持ち場を決める（ほかの兵士の持ち場なら入れかえる） */
 export function setPost(g: Game, id: number, x: number, y: number) {
@@ -810,6 +838,7 @@ function finishRaid(g: Game, lost: boolean) {
     s.x = s.post.x + 0.5;
     s.y = s.post.y + 0.5;
   }
+  fixPosts(g);
   // お金は1日の終わりにまとめて入る（倒した数のぶんも上乗せ）
   const income = 200 + 40 * g.day;
   const bonus = raid.kills * 10;
