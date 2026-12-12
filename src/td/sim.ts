@@ -45,7 +45,7 @@ export interface Struct {
   kind: StructKind;
   lv: number;
   hp: number;
-  /** これまでに払った額（売るときに半分戻る） */
+  /** これまでに払った額（売るときに9割戻る） */
   spent: number;
 }
 export const ITEMS: Record<StructKind, { name: string; cost: number; up: number[]; maxLv: number }> = {
@@ -353,7 +353,8 @@ export const repairAllCost = (g: Game) => g.grid.reduce((a, st) => a + (st ? rep
 export function repairAll(g: Game) {
   for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) if (at(g, x, y)) repair(g, x, y);
 }
-export const sellValue = (st: Struct) => Math.floor(st.spent / 2);
+/** 売ると、払った額（強化の分も含む）の9割が戻る */
+export const sellValue = (st: Struct) => Math.floor(st.spent * 0.9);
 export function sell(g: Game, x: number, y: number) {
   const st = at(g, x, y);
   if (!st || g.phase !== 'build') return false;

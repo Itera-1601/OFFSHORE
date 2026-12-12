@@ -74,7 +74,8 @@ function save() {
 
 let g = load();
 const ui = {
-  item: null as StructKind | null,
+  /** 置く物、または 'sell'（売る道具） */
+  item: null as StructKind | 'sell' | null,
   sel: null as number | null,
   pop: null as { x: number; y: number } | null,
   log: false,
@@ -171,9 +172,9 @@ function renderCtrl() {
   const rc = repairAllCost(g);
   ctrl.innerHTML = `
     <div class="col" style="flex:2">
-      <div class="row">${it('wall')}${it('spike')}${it('tower')}</div>
+      <div class="row">${it('wall')}${it('spike')}${it('tower')}<button class="cb ${ui.item === 'sell' ? 'sel' : 'red'}" data-act="item" data-k="sell" style="flex:.7">売る<small>9割戻る</small></button></div>
       ${squad()}
-      <div class="note">${ui.sel ? selectedInfo() + ' → 持ち場にするマスをタップ' : ui.item === 'wall' ? 'タップで1つ置く。押したまま少し待ってから動かすと続けて置ける' : ui.item ? 'マスをタップで置く。もう一度ボタンを押すと選ぶのをやめる' : '置く物を選ぶ／兵士をタップ → マスで持ち場を決める'}</div>
+      <div class="note">${ui.sel ? selectedInfo() + ' → 持ち場にするマスをタップ' : ui.item === 'wall' ? 'タップで1つ置く。押したまま少し待ってから動かすと続けて置ける' : ui.item === 'sell' ? '売る物をタップ（払った額の9割が戻る）。押したまま少し待ってから動かすと続けて売れる' : ui.item ? 'マスをタップで置く。もう一度ボタンを押すと選ぶのをやめる' : '置く物を選ぶ／兵士をタップ → マスで持ち場を決める'}</div>
     </div>
     <div class="col" style="flex:1;border-left:2px solid var(--line)">
       <div class="row">
@@ -283,7 +284,7 @@ app.addEventListener('click', (ev) => {
       if (ui.log) ui.paused = true;
       break;
     case 'item':
-      ui.item = ui.item === el.dataset.k ? null : (el.dataset.k as StructKind);
+      ui.item = ui.item === el.dataset.k ? null : (el.dataset.k as StructKind | 'sell');
       ui.pop = null;
       ui.sel = null;
       break;
@@ -459,6 +460,7 @@ type Gesture = {
   tw0: number;
   moved: boolean;
   placed: { x: number; y: number }[];
+  sold: { x: number; y: number; st: Struct; value: number }[];
   hold: number;
 };
 let gesture: Gesture | null = null;
@@ -483,6 +485,18 @@ function paintAt(px: number, py: number) {
   const k = `${c.x},${c.y}`;
   if (k === lastPaint) return;
   lastPaint = k;
+  if (ui.item === 'sell') {
+    const st = at(g, c.x, c.y);
+    if (st) {
+      const value = sellValue(st);
+      sell(g, c.x, c.y);
+      gesture.sold.push({ ...c, st, value });
+      save();
+      renderCtrl();
+      renderTop();
+    }
+    return;
+  }
   if (place(g, c.x, c.y, 'wall')) {
     gesture.placed.push(c);
     save();
@@ -500,6 +514,14 @@ function undoPaint(gs: Gesture) {
     }
   }
   gs.placed = [];
+  // なぞって売った物は元に戻す
+  for (const o of gs.sold) {
+    if (!at(g, o.x, o.y)) {
+      g.grid[o.y * W + o.x] = o.st;
+      g.money -= o.value;
+    }
+  }
+  gs.sold = [];
   save();
   renderUI();
 }
@@ -511,19 +533,19 @@ cv.addEventListener('pointerdown', (ev) => {
   if (pointers.size >= 2) {
     if (gesture) {
       clearTimeout(gesture.hold);
-      if (gesture.placed.length) undoPaint(gesture);
+      if (gesture.placed.length || gesture.sold.length) undoPaint(gesture);
     }
     const [a, b] = [...pointers.values()];
-    gesture = { kind: 'pinch', x0: (a.x + b.x) / 2, y0: (a.y + b.y) / 2, cam0: { ...cam }, d0: Math.hypot(a.x - b.x, a.y - b.y), tw0: view.tw, moved: true, placed: [], hold: 0 };
+    gesture = { kind: 'pinch', x0: (a.x + b.x) / 2, y0: (a.y + b.y) / 2, cam0: { ...cam }, d0: Math.hypot(a.x - b.x, a.y - b.y), tw0: view.tw, moved: true, placed: [], sold: [], hold: 0 };
     return;
   }
-  const gs: Gesture = { kind: 'none', x0: p.x, y0: p.y, cam0: { ...cam }, d0: 0, tw0: view.tw, moved: false, placed: [], hold: 0 };
+  const gs: Gesture = { kind: 'none', x0: p.x, y0: p.y, cam0: { ...cam }, d0: 0, tw0: view.tw, moved: false, placed: [], sold: [], hold: 0 };
   lastPaint = '';
-  if (g.phase === 'build' && ui.item === 'wall' && !ui.sel) {
+  if (g.phase === 'build' && (ui.item === 'wall' || ui.item === 'sell') && !ui.sel) {
     gs.hold = window.setTimeout(() => {
       if (gesture !== gs || gs.kind !== 'none' || gs.moved) return;
       gs.kind = 'paint';
-      say('そのまま指を動かすと土のうを続けて置けます');
+      say(ui.item === 'sell' ? 'そのまま指を動かすと続けて売れます' : 'そのまま指を動かすと土のうを続けて置けます');
       paintAt(gs.x0, gs.y0);
       renderOver();
     }, HOLD_MS);
@@ -655,6 +677,17 @@ function tapMap(px: number, py: number) {
   const tapped = soldierNear(px, py);
   if (!st && tapped && !ui.item) {
     ui.sel = tapped.id;
+    renderUI();
+    return;
+  }
+  if (ui.item === 'sell') {
+    if (st) {
+      const v = sellValue(st);
+      sell(g, c.x, c.y);
+      say(`${structName(st)}を売った（+${yen(v)}）`);
+      ui.pop = null;
+      save();
+    } else say('売る物をタップしてください');
     renderUI();
     return;
   }

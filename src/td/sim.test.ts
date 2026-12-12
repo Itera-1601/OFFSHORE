@@ -57,7 +57,7 @@ describe('TD試作（斜め見下ろし）のシミュレーション', () => {
     expect(forecast(newGame(3))).toEqual(forecast(newGame(3)));
   });
 
-  it('土のうを置いて強化・売る（半分戻る）。本部の上には置けない', () => {
+  it('土のうを置いて強化・売る（9割戻る）。本部の上には置けない', () => {
     const g = newGame(1);
     const m0 = g.money;
     expect(place(g, 2, 2, 'wall')).toBe(true);
@@ -66,7 +66,7 @@ describe('TD試作（斜め見下ろし）のシミュレーション', () => {
     expect(upgrade(g, 2, 2)).toBe(true);
     expect(g.money).toBe(m0 - 10 - 20);
     expect(sell(g, 2, 2)).toBe(true);
-    expect(g.money).toBe(m0 - 30 + 15);
+    expect(g.money).toBe(m0 - 30 + 27);
   });
 
   it('弾は発注で買った分だけ。襲撃中にお金は増えない', () => {
