@@ -330,9 +330,11 @@ export function place(g: Game, x: number, y: number, kind: StructKind) {
   return true;
 }
 export const upgradeCost = (st: Struct) => (st.lv < ITEMS[st.kind].maxLv ? ITEMS[st.kind].up[st.lv - 1] : null);
+/** 傷んでいる物は、直してからでないと強化できない */
+export const needsRepair = (st: Struct) => st.kind !== 'spike' && st.hp < maxHpOf(st);
 export function upgrade(g: Game, x: number, y: number) {
   const st = at(g, x, y);
-  if (!st || g.phase !== 'build') return false;
+  if (!st || g.phase !== 'build' || needsRepair(st)) return false;
   const c = upgradeCost(st);
   if (c === null || g.money < c) return false;
   const ratio = st.hp / maxHpOf(st);

@@ -13,6 +13,7 @@ import {
   newGame,
   nextDay,
   place,
+  repair,
   planRaid,
   ring,
   sell,
@@ -67,6 +68,16 @@ describe('TD試作（斜め見下ろし）のシミュレーション', () => {
     expect(g.money).toBe(m0 - 10 - 20);
     expect(sell(g, 2, 2)).toBe(true);
     expect(g.money).toBe(m0 - 30 + 27);
+  });
+
+  it('傷んだ物は直してからでないと強化できない', () => {
+    const g = newGame(7);
+    place(g, 2, 2, 'wall');
+    const st = at(g, 2, 2)!;
+    st.hp = 10;
+    expect(upgrade(g, 2, 2)).toBe(false);
+    expect(repair(g, 2, 2)).toBe(true);
+    expect(upgrade(g, 2, 2)).toBe(true);
   });
 
   it('弾は発注で買った分だけ。襲撃中にお金は増えない', () => {

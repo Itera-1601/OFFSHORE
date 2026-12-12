@@ -25,6 +25,7 @@ import {
   isHq,
   issue,
   maxHpOf,
+  needsRepair,
   newGame,
   nextDay,
   onTower,
@@ -252,7 +253,7 @@ function popHtml(x: number, y: number) {
     <div class="t">${structName(st)}${st.kind === 'spike' ? '' : ` Lv${st.lv}`} <button class="tb" data-act="closepop" style="float:right;min-height:1.6em">✕</button></div>
     <div class="note">${info}</div>
     <div class="row">
-      <button class="cb" data-act="up" ${uc === null || g.money < uc ? 'disabled' : ''}>強化${next}<small>${uc === null ? '最大' : yen(uc)}</small></button>
+      <button class="cb" data-act="up" ${uc === null || g.money < uc || needsRepair(st) ? 'disabled' : ''}>強化${next}<small>${uc === null ? '最大' : needsRepair(st) ? '先に直す' : yen(uc)}</small></button>
       ${st.kind === 'spike' ? '' : `<button class="cb" data-act="fix" ${rc === 0 || g.money < rc ? 'disabled' : ''}>直す<small>${yen(rc)}</small></button>`}
       <button class="cb" data-act="sell">売る<small>+${yen(sellValue(st))}</small></button>
     </div></div>`;
