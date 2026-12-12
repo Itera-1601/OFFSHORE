@@ -40,7 +40,7 @@ export const isHq = (x: number, y: number) => x >= HQ.x && x < HQ.x + HQ.size &&
 export const inGrid = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < W;
 export const CENTER = HQ.x + HQ.size / 2;
 
-export type StructKind = 'wall' | 'spike' | 'tower';
+export type StructKind = 'wall' | 'spike' | 'tower' | 'perch';
 export interface Struct {
   kind: StructKind;
   lv: number;
@@ -52,26 +52,43 @@ export const ITEMS: Record<StructKind, { name: string; cost: number; up: number[
   wall: { name: '土のう', cost: 10, up: [20, 40, 70], maxLv: 4 },
   spike: { name: 'トゲ', cost: 80, up: [120, 200], maxLv: 3 },
   tower: { name: '機関銃の塔', cost: 300, up: [250, 400], maxLv: 3 },
+  perch: { name: '見張り台', cost: 120, up: [150, 250], maxLv: 3 },
 };
 export const WALL_NAMES = ['土のう', '木の柵', 'コンクリート', '鉄板'];
 export const WALL_HP = [60, 120, 220, 380];
 export const TOWER_HP = [200, 320, 480];
-export const structName = (s: Struct) => (s.kind === 'wall' ? WALL_NAMES[s.lv - 1] : s.kind === 'tower' ? '機関銃の塔' : 'トゲ');
+export const PERCH_HP = [160, 260, 380];
+export const structName = (s: Struct) => (s.kind === 'wall' ? WALL_NAMES[s.lv - 1] : ITEMS[s.kind].name);
 export function maxHpOf(s: Struct) {
   if (s.kind === 'wall') return WALL_HP[s.lv - 1];
   if (s.kind === 'tower') return TOWER_HP[s.lv - 1];
+  if (s.kind === 'perch') return PERCH_HP[s.lv - 1];
   return 1;
 }
 /** 敵の通り道をふさぐか（壊れていない壁と塔） */
 export const blocks = (s: Struct | null) => !!s && s.kind !== 'spike' && s.hp > 0;
 export const towerRange = (lv: number) => 4.2 + 0.4 * lv;
+/** 高い所（塔・見張り台）から撃つと伸びる射程 */
+export const HIGH_BONUS = 1.5;
 
 /* ───────── 兵士と敵 ───────── */
 
+/**
+ * 部隊（Bad North 式）。隊長が能力値・等級を持ち、部下は数だけ持つ。
+ * 傷はまず部下が受け、部下がいなくなってから隊長が受ける
+ */
 export interface Soldier {
   id: number;
+  /** 隊長の名前（「ロイ隊」） */
   name: string;
   stats: Stats;
+  /** 部下の数と上限、先頭の部下の体力 */
+  members: number;
+  maxMembers: number;
+  memberHp: number;
+  /** 本部で補充中なら、補充のあとに戻る持ち場 */
+  resupply: { x: number; y: number } | null;
+  regen: number;
   /** 持ち場（建築で決める・移すで変わる） */
   post: { x: number; y: number };
   x: number;
@@ -84,6 +101,16 @@ export interface Soldier {
   kills: number;
 }
 export const soldierMaxHp = (s: Soldier) => 60 + 20 * s.stats.hp;
+export const MEMBER_HP = 40;
+/** 切り合いの届く距離と、1人あたりの強さ */
+export const MELEE_REACH = 1.0;
+export const MELEE_DPS = 8;
+export const SQUAD_SIZE = 4;
+/** 部隊の人数（隊長を含む） */
+export const squadSize = (s: Soldier) => (s.state === 'ok' ? s.members + 1 : 0);
+/** 部隊全体の体力の割合（札のバー用） */
+export const squadHpRatio = (s: Soldier) =>
+  (s.members * MEMBER_HP - (s.members ? MEMBER_HP - s.memberHp : 0) + s.hp) / (s.maxMembers * MEMBER_HP + soldierMaxHp(s));
 export const rifleRange = (s: Soldier) => 3 + 0.25 * s.stats.shoot;
 
 export type EnemyKind = 'landing' | 'shield' | 'sniper';
@@ -94,6 +121,8 @@ export const DIRS: Dir[] = [0, 1, 2, 3];
 export const DIR_NAMES = ['北', '東', '南', '西'];
 export interface Enemy {
   id: number;
+  /** 乗ってきた船（同じ船の敵は一緒に進む） */
+  boat: number;
   kind: EnemyKind;
   dir: Dir;
   x: number;
@@ -117,9 +146,11 @@ export interface Report {
 export type Command =
   | { type: 'move'; soldierId: number; x: number; y: number }
   | { type: 'fallback'; on: boolean }
-  | { type: 'guns'; on: boolean };
+  | { type: 'guns'; on: boolean }
+  | { type: 'resupply'; soldierId: number };
 
 interface Spawn {
+  boat: number;
   at: number;
   dir: Dir;
   pos: number;
@@ -136,6 +167,7 @@ export interface Raid {
   gunsOn: boolean;
   reported: Set<string>;
   kills: number;
+  drowned: number;
   ammoUsed: number;
   shots: { x1: number; y1: number; x2: number; y2: number; t: number; enemy: boolean; tower: boolean }[];
   rnd: Rng;
@@ -146,7 +178,7 @@ export interface Raid {
 }
 
 export interface Game {
-  version: 3;
+  version: 4;
   seed: number;
   day: number;
   lastDay: number;
@@ -170,6 +202,7 @@ export interface Game {
 export interface DayResult {
   day: number;
   kills: number;
+  drowned: number;
   ammoUsed: number;
   income: number;
   bonus: number;
@@ -206,6 +239,11 @@ export function newSoldier(g: Game, r: Rng): Soldier {
     id: g.nextId++,
     name: NAMES[(g.nextId * 7) % NAMES.length],
     stats: { shoot: stat(), hp: stat(), move: stat(), calm: stat() },
+    members: SQUAD_SIZE,
+    maxMembers: SQUAD_SIZE,
+    memberHp: MEMBER_HP,
+    resupply: null,
+    regen: 0,
     post,
     x: post.x + 0.5,
     y: post.y + 0.5,
@@ -222,7 +260,7 @@ export function newSoldier(g: Game, r: Rng): Soldier {
 
 export function newGame(seed = 1): Game {
   const g: Game = {
-    version: 3,
+    version: 4,
     seed,
     day: 1,
     lastDay: 10,
@@ -237,10 +275,11 @@ export function newGame(seed = 1): Game {
     reports: [],
     nextId: 1,
     lastResult: null,
-    delay: 2,
+    delay: 0,
   };
   const r = rng(seed * 7919);
-  for (let i = 0; i < 6; i++) g.soldiers.push(newSoldier(g, r));
+  // 最初は4部隊
+  for (let i = 0; i < 4; i++) g.soldiers.push(newSoldier(g, r));
   return g;
 }
 
@@ -257,7 +296,8 @@ export const SNIPER_FROM = 6;
 export function planRaid(g: Game) {
   const r = dayRng(g);
   const big = isBigRaid(g.day);
-  const total = Math.round((4 + 2.5 * g.day) * (big ? 1.0 : 1));
+  // 船でまとまって来るぶん、人数は前より2割少なめ
+  const total = Math.round((4 + 2.5 * g.day) * 0.8);
   // 方角ごとの重み（多い方角ができる）
   const weight = DIRS.map(() => 0.3 + r.next());
   const sum = weight.reduce((a, b) => a + b, 0);
@@ -272,14 +312,22 @@ export function planRaid(g: Game) {
   // 敵は襲撃の時間の最初の8割ほどに、3回の波で押し寄せる
   const span = raidLength(g.day) * 0.8;
   const spawns: Spawn[] = [];
-  for (let i = 0; i < total; i++) {
+  // 敵は3〜5人ずつ船に乗ってくる。同じ船の敵は同じ時・同じ場所に現れる
+  let boat = 0;
+  while (spawns.length < total) {
+    boat++;
     const wave = r.int(0, 2);
     const t = 2 + wave * (span / 3) + r.next() * (span / 3) * 0.6;
-    const k = r.next();
-    const kind: EnemyKind = g.day >= SNIPER_FROM && k < 0.08 ? 'sniper' : g.day >= SHIELD_FROM && k < 0.35 ? 'shield' : 'landing';
-    spawns.push({ at: t, dir: pickDir(), pos: 1 + r.next() * (W - 2), kind, captain: false });
+    const dir = pickDir();
+    const pos = 1.5 + r.next() * (W - 3);
+    const n = Math.min(total - spawns.length, r.int(2, 4));
+    for (let i = 0; i < n; i++) {
+      const k = r.next();
+      const kind: EnemyKind = g.day >= SNIPER_FROM && k < 0.08 ? 'sniper' : g.day >= SHIELD_FROM && k < 0.35 ? 'shield' : 'landing';
+      spawns.push({ boat, at: t, dir, pos, kind, captain: false });
+    }
   }
-  if (big) spawns.push({ at: span * 0.7, dir: pickDir(), pos: W / 2, kind: 'landing', captain: true });
+  if (big) spawns.push({ boat: ++boat, at: span * 0.7, dir: pickDir(), pos: W / 2, kind: 'landing', captain: true });
   spawns.sort((a, b) => a.at - b.at);
   const count = DIRS.map((d) => spawns.filter((s) => s.dir === d).length);
   const kinds = [...new Set(spawns.map((s) => s.kind))];
@@ -466,6 +514,7 @@ export function startRaid(g: Game) {
     gunsOn: true,
     reported: new Set(),
     kills: 0,
+    drowned: 0,
     ammoUsed: 0,
     shots: [],
     rnd: rng(g.seed * 1000 + g.day + 500),
@@ -491,8 +540,8 @@ export function startRaid(g: Game) {
         where = { x: x + 0.5, y: y + 0.5 };
       }
     }
-  if (empty) report(g, 'info', where, `兵士のいない塔が${empty}基。その塔は撃ちません`);
-  if (g.ammo <= 0) report(g, 'ammo', null, '機関銃の弾がありません。塔は撃てず、兵士の小銃だけで戦います');
+  if (empty) report(g, 'info', where, `部隊のいない塔が${empty}基。その塔は撃ちません`);
+  if (g.ammo <= 0) report(g, 'ammo', null, '機関銃の弾がありません。塔は撃てず、部隊の小銃だけで戦います');
 }
 
 const alive = (g: Game) => g.soldiers.filter((s) => s.state !== 'dead');
@@ -510,8 +559,12 @@ function report(g: Game, kind: ReportKind, where: { x: number; y: number } | nul
 export function issue(g: Game, cmd: Command) {
   const raid = g.raid;
   if (!raid || g.phase !== 'raid') return;
-  raid.pending.push({ at: raid.t + g.delay, cmd });
-  if (cmd.type === 'move') {
+  if (g.delay <= 0) apply(g, cmd);
+  else raid.pending.push({ at: raid.t + g.delay, cmd });
+  if (cmd.type === 'resupply') {
+    const s = g.soldiers.find((x) => x.id === cmd.soldierId);
+    if (s) report(g, 'cmd', null, `${s.name}隊、本部で補充しろ`);
+  } else if (cmd.type === 'move') {
     const s = g.soldiers.find((x) => x.id === cmd.soldierId);
     if (s) report(g, 'cmd', { x: cmd.x + 0.5, y: cmd.y + 0.5 }, `${s.name}、持ち場を移れ`);
   } else if (cmd.type === 'fallback') {
@@ -525,10 +578,49 @@ function apply(g: Game, cmd: Command) {
   const raid = g.raid!;
   if (cmd.type === 'move') {
     const s = g.soldiers.find((x) => x.id === cmd.soldierId);
-    if (s && s.state === 'ok' && canStand(g, cmd.x, cmd.y)) s.post = { x: cmd.x, y: cmd.y };
+    if (s && s.state === 'ok' && canStand(g, cmd.x, cmd.y)) {
+      s.post = { x: cmd.x, y: cmd.y };
+      s.resupply = null; // 動かしたら補充はやめる
+    }
+  } else if (cmd.type === 'resupply') {
+    const s = g.soldiers.find((x) => x.id === cmd.soldierId);
+    if (!s || s.state !== 'ok' || s.resupply) return;
+    // 本部のすぐまわりの空いたマスへ。終わったら元の持ち場に戻る
+    const taken = g.soldiers.filter((o) => o !== s && o.state !== 'dead').map((o) => o.post);
+    const cells = ring(1).filter((p) => canStand(g, p.x, p.y) && !taken.some((q) => q.x === p.x && q.y === p.y));
+    if (!cells.length) return;
+    cells.sort((a, b) => dist(a, s) - dist(b, s));
+    s.resupply = { ...s.post };
+    s.post = cells[0];
+    s.regen = 0;
   } else if (cmd.type === 'fallback') raid.fallback = cmd.on;
   else raid.gunsOn = cmd.on;
 }
+
+/** 補充が必要か（部下が減っている、または隊長が傷んでいる） */
+export const needsResupply = (s: Soldier) => s.members < s.maxMembers || s.hp < soldierMaxHp(s);
+
+/** 本部のそばにいる補充中の部隊は、部下が戻り、隊長の傷も治る。その間は戦えない */
+function resupplyTick(g: Game, dt: number) {
+  for (const s of g.soldiers) {
+    if (s.state !== 'ok' || !s.resupply) continue;
+    if (dist(s, { x: s.post.x + 0.5, y: s.post.y + 0.5 }) > 0.3) continue;
+    s.regen += dt;
+    s.hp = Math.min(soldierMaxHp(s), s.hp + 10 * dt);
+    if (s.members < s.maxMembers && s.regen >= 2.5) {
+      s.regen = 0;
+      s.members++;
+      s.memberHp = MEMBER_HP;
+    }
+    if (!needsResupply(s)) {
+      s.post = s.resupply;
+      s.resupply = null;
+      report(g, 'cmd', { x: s.x, y: s.y }, `${s.name}隊、補充を終えて持ち場へ戻る`);
+    }
+  }
+}
+/** 補充中で、まだ戦えない */
+export const isResupplying = (s: Soldier) => !!s.resupply;
 
 const STEPS = [
   [1, 0],
@@ -548,7 +640,7 @@ export function updateFlow(g: Game) {
     if (isHq(x, y)) return 1;
     const st = at(g, x, y);
     if (!blocks(st)) return 1;
-    return 1 + st!.hp / dps + (st!.kind === 'tower' ? 3 : 0);
+    return 1 + st!.hp / dps + (st!.kind === 'tower' || st!.kind === 'perch' ? 3 : 0);
   };
   const done = new Array(W * W).fill(false);
   for (;;) {
@@ -585,15 +677,18 @@ export function step(g: Game, dt: number) {
   while (raid.spawns.length && raid.spawns[0].at <= t) {
     const sp = raid.spawns.shift()!;
     const hp = enemyMaxHp(g.day, sp.kind, sp.captain);
-    const off = 4 + raid.rnd.next() * 1.5;
+    // 船は遠くの海に現れ、まっすぐ上陸する場所へ向かう（進路が読める）
+    const off = 8 + (sp.boat % 3) * 0.6;
+    const jitter = ((raid.enemies.filter((e) => e.boat === sp.boat).length % 5) - 2) * 0.18;
     const pos = [
-      [sp.pos, -off],
-      [W + off, sp.pos],
-      [sp.pos, W + off],
-      [-off, sp.pos],
+      [sp.pos + jitter, -off],
+      [W + off, sp.pos + jitter],
+      [sp.pos + jitter, W + off],
+      [-off, sp.pos + jitter],
     ][sp.dir];
     raid.enemies.push({
       id: g.nextId++,
+      boat: sp.boat,
       kind: sp.kind,
       dir: sp.dir,
       x: pos[0],
@@ -604,11 +699,13 @@ export function step(g: Game, dt: number) {
       landed: false,
       cd: 1 + raid.rnd.next() * 2,
     });
+    report(g, 'see', { x: pos[0], y: pos[1] }, `${DIR_NAMES[sp.dir]}から船が来る！`, `boat${sp.dir}${Math.floor(t / 15)}`);
     if (sp.kind !== 'landing') report(g, 'see', null, `${DIR_NAMES[sp.dir]}に${ENEMY_NAMES[sp.kind]}がいます！`, `kind${sp.kind}${sp.dir}`);
   }
 
   if (t - raid.flowAt > 1) updateFlow(g);
   moveSoldiers(g, dt);
+  resupplyTick(g, dt);
   moveEnemies(g, dt);
   soldiersShoot(g, dt);
 
@@ -669,14 +766,19 @@ function moveSoldiers(g: Game, dt: number) {
   });
 }
 
-/** 兵士が今立っている塔（着いていれば） */
-export function onTower(g: Game, s: Soldier) {
+/** 部隊が今立っている高い所（塔・見張り台。着いていれば） */
+export function onHigh(g: Game, s: Soldier) {
   const x = cellOf(s.x);
   const y = cellOf(s.y);
   const st = at(g, x, y);
-  if (!st || st.kind !== 'tower' || st.hp <= 0) return null;
+  if (!st || (st.kind !== 'tower' && st.kind !== 'perch') || st.hp <= 0) return null;
   if (Math.hypot(s.x - (x + 0.5), s.y - (y + 0.5)) > 0.2) return null;
   return st;
+}
+/** 部隊が今立っている塔（機関銃を撃てる） */
+export function onTower(g: Game, s: Soldier) {
+  const st = onHigh(g, s);
+  return st && st.kind === 'tower' ? st : null;
 }
 
 function moveEnemies(g: Game, dt: number) {
@@ -694,7 +796,7 @@ function moveEnemies(g: Game, dt: number) {
       const tx = Math.max(0.5, Math.min(W - 0.5, e.x));
       const ty = Math.max(0.5, Math.min(W - 0.5, e.y));
       const d = Math.hypot(tx - e.x, ty - e.y) || 1;
-      const m = Math.min(2 * dt, d);
+      const m = Math.min(1.6 * dt, d);
       e.x += ((tx - e.x) / d) * m;
       e.y += ((ty - e.y) / d) * m;
       continue;
@@ -704,7 +806,7 @@ function moveEnemies(g: Game, dt: number) {
     const cx = cellOf(e.x);
     const cy = cellOf(e.y);
     // 目の前の兵士（塔の上には手が届かない）
-    const near = ready(g).find((s) => !onTower(g, s) && dist(s, e) < 0.8);
+    const near = ready(g).find((s) => !onHigh(g, s) && dist(s, e) < MELEE_REACH);
     if (near) {
       hurt(g, near, enemyShotDps(day) * 3 * buff * dt);
       continue;
@@ -774,7 +876,7 @@ function sniperAct(g: Game, e: Enemy, dt: number) {
   e.cd = 4.5;
   const t = targets.sort((a, b) => dist(a, e) - dist(b, e))[0];
   raid.shots.push({ x1: e.x, y1: e.y, x2: t.x, y2: t.y, t: raid.t, enemy: true, tower: false });
-  if (raid.rnd.next() < (onTower(g, t) ? 0.4 : 0.6)) {
+  if (raid.rnd.next() < (onHigh(g, t) ? 0.4 : 0.6)) {
     // 一発で瀕死にはしない：重いが、最大体力の4割まで
     const max = soldierMaxHp(t);
     const dmg = Math.min(12 + g.day * 1.5, max * 0.4);
@@ -792,14 +894,27 @@ function shootNearby(g: Game, e: Enemy, dt: number, buff: number) {
 }
 
 function hurt(g: Game, s: Soldier, dmg: number, raw = false) {
-  // 冷静な兵士ほど物陰を上手く使う。塔の上にいると当たりにくい
-  const k = raw ? 1 : (1.1 - 0.1 * s.stats.calm) * (onTower(g, s) ? 0.5 : 1);
-  s.hp -= dmg * k;
+  // 冷静な隊長の部隊ほど物陰を上手く使う。高い所にいると当たりにくい
+  const k = raw ? 1 : (1.1 - 0.1 * s.stats.calm) * (onHigh(g, s) ? 0.5 : 1);
+  let d = dmg * k;
+  // 傷はまず部下が受ける
+  while (d > 0 && s.members > 0) {
+    const take = Math.min(d, s.memberHp);
+    s.memberHp -= take;
+    d -= take;
+    if (s.memberHp <= 0) {
+      s.members--;
+      s.memberHp = MEMBER_HP;
+      if (s.members === 1) report(g, 'dying', { x: s.x, y: s.y }, `${s.name}隊、残り2人！`, `low${s.id}`);
+    }
+  }
+  if (d <= 0) return;
+  s.hp -= d;
   if (s.hp <= 0 && s.state === 'ok') {
     s.hp = 0;
     s.state = 'dying';
     s.dyingLeft = 12 + 6 * s.stats.hp;
-    report(g, 'dying', { x: s.x, y: s.y }, `${s.name}がやられた！ 動けません`);
+    report(g, 'dying', { x: s.x, y: s.y }, `${s.name}隊の隊長がやられた！ 動けません`);
   }
 }
 
@@ -809,32 +924,50 @@ export const shieldK = (e: Pick<Enemy, 'kind'>, fromTower: boolean) => (e.kind =
 function soldiersShoot(g: Game, dt: number) {
   const raid = g.raid!;
   for (const s of ready(g)) {
+    if (s.resupply) continue; // 補充中は戦えない
+    // 地上の部隊は、目の前の敵と切り合う（Bad North 式。人数が多いほど強い）
+    if (!onHigh(g, s)) {
+      const foe = raid.enemies.find((e) => e.landed && e.hp > 0 && dist(e, s) < MELEE_REACH);
+      if (foe) {
+        hit(g, s, foe, MELEE_DPS * squadSize(s) * dt * (0.8 + 0.1 * s.stats.shoot), false, 0);
+        continue;
+      }
+    }
     s.cooldown -= dt;
     if (s.cooldown > 0) continue;
     const tower = onTower(g, s);
+    const high = onHigh(g, s);
     const useGun = !!tower && raid.gunsOn && g.ammo > 0;
-    const range = useGun ? towerRange(tower!.lv) : rifleRange(s) + (tower ? 0.8 : 0);
+    const range = useGun ? towerRange(tower!.lv) : rifleRange(s) + (high ? HIGH_BONUS : 0);
     const near = raid.enemies.filter((e) => dist(e, s) <= range);
     const sniper = s.stats.calm >= 3 ? near.find((e) => e.kind === 'sniper') : undefined;
     const target = sniper ?? near.sort((a, b) => dist(a, s) - dist(b, s))[0];
     if (!target) continue;
-    raid.shots.push({ x1: s.x, y1: s.y, x2: target.x, y2: target.y, t: raid.t, enemy: false, tower: !!tower });
+    raid.shots.push({ x1: s.x, y1: s.y, x2: target.x, y2: target.y, t: raid.t, enemy: false, tower: !!high });
     if (useGun) {
       g.ammo--;
       raid.ammoUsed++;
       if (g.ammo === 20) report(g, 'ammo', { x: s.x, y: s.y }, '機関銃の弾が残りわずか', 'ammo20');
       if (g.ammo === 0) report(g, 'ammo', { x: s.x, y: s.y }, '機関銃の弾が切れた！', 'ammo0');
       s.cooldown = 0.25;
-      if (raid.rnd.next() < 0.7) hit(s, target, 4 + 3 * tower!.lv, true);
+      if (raid.rnd.next() < 0.7) hit(g, s, target, 4 + 3 * tower!.lv, true, 0.06);
     } else {
-      s.cooldown = 1.1;
-      if (raid.rnd.next() < 0.5 + 0.08 * s.stats.shoot) hit(s, target, 7 + 2.5 * s.stats.shoot, !!tower);
+      // 部隊の人数ぶん、まとめて撃つ（人数が減ると弱くなる）
+      s.cooldown = 1.0;
+      const volley = 0.45 * squadSize(s);
+      if (raid.rnd.next() < 0.5 + 0.08 * s.stats.shoot) hit(g, s, target, (7 + 2.5 * s.stats.shoot) * volley, !!high, 0.3);
     }
   }
 }
-function hit(s: Soldier, e: Enemy, dmg: number, fromTower: boolean) {
+function hit(g: Game, s: Soldier, e: Enemy, dmg: number, fromTower: boolean, drown: number) {
+  const raid = g.raid!;
   const before = e.hp;
-  e.hp -= dmg * shieldK(e, fromTower);
+  // 船の上の敵は、当たると海に落ちて溺れることがある
+  if (!e.landed && !e.captain && raid.rnd.next() < drown) {
+    e.hp = 0;
+    raid.drowned++;
+    report(g, 'info', { x: e.x, y: e.y }, '船の上の敵を撃ち落とした（溺れた）', `drown${Math.floor(raid.t / 10)}`);
+  } else e.hp -= dmg * shieldK(e, fromTower);
   if (before > 0 && e.hp <= 0) {
     s.kills++;
     s.xp++;
@@ -864,6 +997,13 @@ function finishRaid(g: Game, lost: boolean) {
       s.stats[k] = Math.min(5, s.stats[k] + 1);
     }
     s.hp = Math.min(soldierMaxHp(s), s.hp + soldierMaxHp(s) * 0.5);
+    // 日が変わるまでに部下はそろう
+    s.members = s.maxMembers;
+    s.memberHp = MEMBER_HP;
+    if (s.resupply) {
+      s.post = s.resupply;
+      s.resupply = null;
+    }
     s.x = s.post.x + 0.5;
     s.y = s.post.y + 0.5;
   }
@@ -872,7 +1012,7 @@ function finishRaid(g: Game, lost: boolean) {
   const income = 200 + 40 * g.day;
   const bonus = raid.kills * 10;
   g.money += income + bonus;
-  g.lastResult = { day: g.day, kills: raid.kills, ammoUsed: raid.ammoUsed, income, bonus, dead, saved, time: Math.round(raid.t) };
+  g.lastResult = { day: g.day, kills: raid.kills, drowned: raid.drowned, ammoUsed: raid.ammoUsed, income, bonus, dead, saved, time: Math.round(raid.t) };
   if (lost) {
     g.phase = 'lost';
     return;
@@ -913,7 +1053,9 @@ export function autoBuild(g: Game) {
   ];
   // 持ち場：塔に弱い兵士、残りは本部の四隅
   const ss = g.soldiers.slice().sort((a, b) => gradeScoreOf(a) - gradeScoreOf(b));
-  const posts = [...towers, { x: HQ.x - 1, y: HQ.y - 1 }, { x: HQ.x + 2, y: HQ.y + 2 }, { x: HQ.x + 2, y: HQ.y - 1 }, { x: HQ.x - 1, y: HQ.y + 2 }];
+  // 2部隊は本部のそばで待ち、敵の来た方へ走る（Bad North 式）
+  const corners = [{ x: HQ.x - 1, y: HQ.y - 1 }, { x: HQ.x + 2, y: HQ.y + 2 }, { x: HQ.x + 2, y: HQ.y - 1 }, { x: HQ.x - 1, y: HQ.y + 2 }];
+  const posts = [towers[0], towers[1], corners[0], corners[1], towers[2], towers[3], corners[2], corners[3]];
   ss.forEach((s, i) => setPost(g, s.id, posts[i % posts.length].x, posts[i % posts.length].y));
   place(g, towers[0].x, towers[0].y, 'tower');
   place(g, towers[1].x, towers[1].y, 'tower');
@@ -922,6 +1064,8 @@ export function autoBuild(g: Game) {
   while (g.ammo < (150 + g.day * 30) * (isBigRaid(g.day) ? 1.6 : 1) && buyAmmo(g));
   for (const t of towers.slice(2)) place(g, t.x, t.y, 'tower');
   for (const p of ring(4).filter((_, i) => i % 3 === 0)) place(g, p.x, p.y, 'spike');
-  while (g.soldiers.length < 6 && g.money > HIRE_COST + 100) hire(g);
+  while (g.soldiers.filter((x) => x.state !== 'dead').length < 6 && g.money > HIRE_COST + 100) hire(g);
+  // 塔に乗れない部隊は見張り台へ（高い所から撃つ）
+  for (const p of corners.slice(2)) if (g.money > 400 && g.soldiers.some((x) => x.state !== 'dead' && x.post.x === p.x && x.post.y === p.y)) place(g, p.x, p.y, 'perch');
   for (const p of ring(3)) upgrade(g, p.x, p.y);
 }

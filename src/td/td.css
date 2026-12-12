@@ -59,6 +59,10 @@ button { font-family: inherit; font-size: inherit; color: inherit; }
 .sc.dying .face { background: var(--bad); }
 .sc.gun .face { background: #9fb0bf; }
 .sc.moving { opacity: .55; }
+.sc { width: 4.2em; height: 4.4em; }
+.sc .mm { display: block; font-size: .85em; color: #c8ffd8; }
+.sc.rest { opacity: .7; }
+.sc.rest .face { background: #7fd08a; }
 .row { display: flex; gap: 4px; }
 .cb { flex: 1; min-height: 2.6em; background: #1d3a52; border: 2px solid #2f5a7a; display: flex; align-items: center; justify-content: center; text-align: center; line-height: 1.1; padding: 2px 4px; }
 .cb:disabled { opacity: .4; }

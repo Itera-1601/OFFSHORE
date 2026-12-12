@@ -3,6 +3,8 @@ import {
   AMMO_PACK,
   HQ,
   W,
+  HIGH_BONUS,
+  onHigh,
   at,
   autoBuild,
   buyAmmo,
@@ -30,7 +32,30 @@ import {
 function playDay(g: Game) {
   startRaid(g);
   let guard = 0;
-  while (g.phase === 'raid' && guard++ < 30000) step(g, 0.1);
+  while (g.phase === 'raid' && guard++ < 30000) {
+    step(g, 0.1);
+    // 部下が1人以下になった部隊は本部へ補充に戻す（ふつうの遊び方のまね）
+    if (guard % 10 === 0)
+      for (const s of g.soldiers)
+        if (g.phase === 'raid' && s.state === 'ok' && !s.resupply && s.members <= 1) issue(g, { type: 'resupply', soldierId: s.id });
+    if (guard % 15 === 0 && g.phase === 'raid') react(g);
+  }
+}
+
+/** 高い所にいない部隊を、本部にいちばん近い敵の方へ向ける（ふつうの遊び方のまね） */
+function react(g: Game) {
+  const c = { x: HQ.x + 1, y: HQ.y + 1 };
+  const d = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+  const threat = g.raid!.enemies.filter((e) => e.landed).sort((a, b) => d(a, c) - d(b, c))[0];
+  if (!threat) return;
+  const mobile = g.soldiers.filter((s) => s.state === 'ok' && !s.resupply && !onHigh(g, s) && !at(g, s.post.x, s.post.y));
+  if (!mobile.length) return;
+  const spot = ring(2)
+    .filter((p) => canStand(g, p.x, p.y) && !g.soldiers.some((o) => o.state !== 'dead' && o.post.x === p.x && o.post.y === p.y))
+    .sort((a, b) => d({ x: a.x + 0.5, y: a.y + 0.5 }, threat) - d({ x: b.x + 0.5, y: b.y + 0.5 }, threat))[0];
+  if (!spot) return;
+  const s = mobile.sort((a, b) => d(a, spot) - d(b, spot))[0];
+  if (s.post.x !== spot.x || s.post.y !== spot.y) issue(g, { type: 'move', soldierId: s.id, x: spot.x, y: spot.y });
 }
 
 function playAll(seed: number) {
@@ -158,14 +183,35 @@ describe('TD試作（斜め見下ろし）のシミュレーション', () => {
     expect(shieldK({ kind: 'shield' }, true)).toBe(1);
   });
 
-  it('指示は遅れて届く', () => {
+  it('指示はすぐ届く', () => {
     const g = newGame(6);
     startRaid(g);
     issue(g, { type: 'fallback', on: true });
-    step(g, 1);
-    expect(g.raid!.fallback).toBe(false);
-    step(g, 1.1);
     expect(g.raid!.fallback).toBe(true);
+  });
+
+  it('部隊は部下から傷を受け、本部で補充すると戻る', () => {
+    const g = newGame(7);
+    startRaid(g);
+    const s = g.soldiers[0];
+    const full = s.hp;
+    s.members = 1;
+    issue(g, { type: 'resupply', soldierId: s.id });
+    expect(s.resupply).not.toBeNull();
+    const back = { ...s.resupply! };
+    for (let i = 0; i < 300 && s.resupply; i++) step(g, 0.1);
+    expect(s.members).toBe(s.maxMembers);
+    expect(s.hp).toBe(full);
+    expect(s.post).toEqual(back);
+  });
+
+  it('高い所（見張り台）から撃つと射程が伸びる', () => {
+    expect(HIGH_BONUS).toBeGreaterThan(0);
+    const g = newGame(8);
+    const s = g.soldiers[0];
+    expect(place(g, s.post.x, s.post.y, 'perch')).toBe(true);
+    startRaid(g);
+    expect(onHigh(g, s)).not.toBeNull();
   });
 
   it('マス目の大きさ', () => {
@@ -190,5 +236,6 @@ describe('TD試作（斜め見下ろし）のシミュレーション', () => {
       `[TD試作] ${N}回中 ${won}回クリア / 負けた日 ${JSON.stringify(lostDays)} / 1回あたり死者 ${(deaths / N).toFixed(1)}人 / 襲撃の長さ 平均${avgT.toFixed(0)}秒`,
     );
     expect(lostDays.every((d) => d > 3)).toBe(true);
+    expect(won).toBeGreaterThan(N * 0.25);
   }, 120000);
 });

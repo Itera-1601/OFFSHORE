@@ -30,6 +30,12 @@ import {
   newGame,
   nextDay,
   onTower,
+  onHigh,
+  HIGH_BONUS,
+  MEMBER_HP,
+  needsResupply,
+  squadHpRatio,
+  squadSize,
   place,
   rankOf,
   repair,
@@ -53,14 +59,14 @@ import {
   type StructKind,
 } from './sim';
 
-const SAVE_KEY = 'offshore-td-proto-v3';
+const SAVE_KEY = 'offshore-td-proto-v4';
 
 function load(): Game {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) {
       const g = JSON.parse(raw) as Game;
-      if (g && g.version === 3 && g.phase === 'build' && Array.isArray(g.grid)) {
+      if (g && g.version === 4 && g.phase === 'build' && Array.isArray(g.grid)) {
         // 前の版で土のうに埋まった兵士がいれば、空いたマスへ出す
         fixPosts(g);
         return g;
@@ -121,8 +127,7 @@ function renderTop() {
         : `<span class="chip">結果</span>`;
   const right =
     g.phase === 'raid'
-      ? `<span class="chip">指示が届くまで ${g.delay}秒</span>
-         <button class="tb ${ui.paused ? 'on' : ''}" data-act="pause">${ui.paused ? '▶' : '⏸'}</button>
+      ? `<button class="tb ${ui.paused ? 'on' : ''}" data-act="pause">${ui.paused ? '▶' : '⏸'}</button>
          <button class="tb ${ui.speed === 2 ? 'on' : ''}" data-act="speed">×2</button>`
       : `<button class="tb" data-act="reset">最初から</button>`;
   topEl.innerHTML = `
@@ -139,19 +144,28 @@ function card(s: Soldier) {
   if (ui.sel === s.id) cls.push('sel');
   if (s.state === 'dying') cls.push('dying');
   if (g.phase === 'raid' ? !!onTower(g, s) : at(g, s.post.x, s.post.y)?.kind === 'tower') cls.push('gun');
-  const hp = (s.hp / soldierMaxHp(s)) * 100;
+  if (s.resupply) cls.push('rest');
+  const hp = (s.state === 'ok' ? squadHpRatio(s) : s.hp / soldierMaxHp(s)) * 100;
+  const n = s.state === 'ok' ? `${squadSize(s)}/${s.maxMembers + 1}` : '倒れた';
   return `<div class="${cls.join(' ')}" data-act="sel" data-id="${s.id}">
-    <span class="gr">${gradeOf(s.stats)}</span><div class="face"></div><span class="nm">${esc(s.name)}</span>
+    <span class="gr">${gradeOf(s.stats)}</span><div class="face"></div><span class="nm">${esc(s.name)}隊</span>
+    <span class="mm">${s.resupply ? '補充中' : n}</span>
     <div class="hpb"><b style="width:${hp}%;${s.state === 'dying' ? 'background:var(--bad)' : ''}"></b></div></div>`;
 }
 function squad() {
   return `<div class="squad">${g.soldiers.filter((s) => s.state !== 'dead').map(card).join('')}</div>`;
 }
+function resupplyBtn() {
+  const s = g.soldiers.find((x) => x.id === ui.sel && x.state === 'ok');
+  if (!s) return `<button class="cb" disabled>本部で補充<small>部隊を選ぶ</small></button>`;
+  if (s.resupply) return `<button class="cb" disabled>補充中<small>${squadSize(s)}/${s.maxMembers + 1}人</small></button>`;
+  return `<button class="cb on" data-act="resupply" ${needsResupply(s) ? '' : 'disabled'}>本部で補充<small>${needsResupply(s) ? `${squadSize(s)}/${s.maxMembers + 1}人・その間は戦えない` : '満員'}</small></button>`;
+}
 function selectedInfo() {
   const s = g.soldiers.find((x) => x.id === ui.sel);
   if (!s) return '';
   const st = s.stats;
-  return `${esc(s.name)}（等級${gradeOf(st)}）射撃${rankOf(st.shoot)} 体力${rankOf(st.hp)} 機動${rankOf(st.move)} 冷静${rankOf(st.calm)}`;
+  return `${esc(s.name)}隊（隊長の等級${gradeOf(st)}）射撃${rankOf(st.shoot)} 体力${rankOf(st.hp)} 機動${rankOf(st.move)} 冷静${rankOf(st.calm)}`;
 }
 
 /* ───────── 下の操作欄 ───────── */
@@ -162,13 +176,14 @@ function renderCtrl() {
     const guns = pending.guns ?? raid.gunsOn;
     ctrl.innerHTML = `
       <div class="col" style="flex:1.7">${squad()}
-        <div class="note">${ui.sel ? selectedInfo() + ' → 地図の行き先をタップで移す' : '兵士をタップ → 地図の行き先をタップで持ち場を移す'}</div></div>
+        <div class="note">${ui.sel ? selectedInfo() + ' → 地図の行き先をタップで移す' : '部隊をタップ → 地図の行き先をタップで動かす'}</div></div>
       <div class="col" style="flex:1;border-left:2px solid var(--line)">
+        <div class="row">${resupplyBtn()}</div>
         <div class="row">
           <button class="cb red" data-act="fallback">${fb ? '持ち場に<br>戻る' : '下がる'}</button>
           <button class="cb ${guns ? 'on' : 'off'}" data-act="guns">兵器<br>${guns ? '撃つ' : '止める'}</button>
         </div>
-        <div class="note">下がる：持ち場が外側の兵士は本部のまわりへ</div></div>`;
+        </div>`;
     return;
   }
   if (g.phase !== 'build') {
@@ -180,14 +195,14 @@ function renderCtrl() {
   const rc = repairAllCost(g);
   ctrl.innerHTML = `
     <div class="col" style="flex:2">
-      <div class="row">${it('wall')}${it('spike')}${it('tower')}<button class="cb ${ui.item === 'sell' ? 'sel' : 'red'}" data-act="item" data-k="sell" style="flex:.7">売る<small>9割戻る</small></button></div>
+      <div class="row">${it('wall')}${it('spike')}${it('perch')}${it('tower')}<button class="cb ${ui.item === 'sell' ? 'sel' : 'red'}" data-act="item" data-k="sell" style="flex:.7">売る<small>9割戻る</small></button></div>
       ${squad()}
-      <div class="note">${ui.sel ? selectedInfo() + ' → 持ち場にするマスをタップ' : ui.item === 'wall' ? 'タップで1つ置く。押したまま少し待ってから動かすと続けて置ける' : ui.item === 'sell' ? '売る物をタップ（払った額の9割が戻る）。押したまま少し待ってから動かすと続けて売れる' : ui.item ? 'マスをタップで置く。もう一度ボタンを押すと選ぶのをやめる' : '置く物を選ぶ／兵士をタップ → マスで持ち場を決める'}</div>
+      <div class="note">${ui.sel ? selectedInfo() + ' → 持ち場にするマスをタップ' : ui.item === 'wall' ? 'タップで1つ置く。押したまま少し待ってから動かすと続けて置ける' : ui.item === 'sell' ? '売る物をタップ（払った額の9割が戻る）。押したまま少し待ってから動かすと続けて売れる' : ui.item ? 'マスをタップで置く。もう一度ボタンを押すと選ぶのをやめる' : '置く物を選ぶ／部隊をタップ → マスで持ち場を決める'}</div>
     </div>
     <div class="col" style="flex:1;border-left:2px solid var(--line)">
       <div class="row">
         <button class="cb" data-act="ammo" ${g.money < AMMO_PACK.cost ? 'disabled' : ''}>弾を買う<small>${AMMO_PACK.count}発 ${yen(AMMO_PACK.cost)}</small></button>
-        <button class="cb" data-act="hire" ${g.money < HIRE_COST ? 'disabled' : ''}>兵士を雇う<small>${yen(HIRE_COST)}</small></button>
+        <button class="cb" data-act="hire" ${g.money < HIRE_COST ? 'disabled' : ''}>部隊を雇う<small>${yen(HIRE_COST)}</small></button>
       </div>
       <div class="row">
         <button class="cb ${rc > 0 ? 'on' : ''}" data-act="repairAll" ${rc === 0 ? 'disabled' : ''}>${rc === 0 ? '直す物なし' : `まとめて直す（${damagedCount(g)}）`}<small>${rc === 0 ? '' : yen(rc)}</small></button>
@@ -223,7 +238,7 @@ function renderOver() {
     const r = g.lastResult;
     h += `<div class="modal"><div class="box">
       <h2>${r.day}日目をしのいだ</h2>
-      <div>倒した敵 ${r.kills} ／ 襲撃 ${r.time}秒 ／ 機関銃の弾 −${r.ammoUsed}発</div>
+      <div>倒した敵 ${r.kills}${r.drowned ? `（うち海で溺れた ${r.drowned}）` : ''} ／ 襲撃 ${r.time}秒 ／ 機関銃の弾 −${r.ammoUsed}発</div>
       <div>収入 ${yen(r.income)} ＋ 倒した分 ${yen(r.bonus)}</div>
       ${r.saved.length ? `<div>持ちこたえた：${r.saved.map(esc).join('、')}</div>` : ''}
       ${r.dead.length ? `<div style="color:var(--bad)">死んだ：${r.dead.map(esc).join('、')}</div>` : ''}
@@ -249,7 +264,7 @@ function popHtml(x: number, y: number) {
   const rc = repairCost(st);
   const next = st.kind === 'wall' && uc !== null ? `→${['土のう', '木の柵', 'コンクリート', '鉄板'][st.lv]}` : '';
   const info =
-    st.kind === 'spike' ? '通る敵を遅くして傷を与える' : `体力 ${Math.round(st.hp)}/${maxHpOf(st)}${st.kind === 'tower' ? ` ・射程 ${towerRange(st.lv).toFixed(1)}マス・兵士を置くと登って撃つ` : ''}`;
+    st.kind === 'spike' ? '通る敵を遅くして傷を与える' : `体力 ${Math.round(st.hp)}/${maxHpOf(st)}${st.kind === 'tower' ? ` ・射程 ${towerRange(st.lv).toFixed(1)}マス・部隊を置くと登って撃つ` : st.kind === 'perch' ? ` ・部隊を置くと高い所から撃つ（射程＋${HIGH_BONUS}マス・切り合いにならない）` : ''}`;
   // 選んだマスを隠さないよう、マスが上半分なら下に、下半分なら上に出す
   const p = toScreen(x + 0.5, y + 0.5);
   const w = Math.min(300, field.clientWidth - 8);
@@ -306,7 +321,7 @@ app.addEventListener('click', (ev) => {
       break;
     }
     case 'hire':
-      if (hire(g)) say('兵士を雇いました。本部のそばに立っています');
+      if (hire(g)) say('部隊を雇いました（隊長と部下4人）。本部のそばに立っています');
       break;
     case 'ammo':
       buyAmmo(g);
@@ -364,6 +379,10 @@ app.addEventListener('click', (ev) => {
       const want = !(pending.fallback ?? g.raid!.fallback);
       issue(g, { type: 'fallback', on: want });
       pending.fallback = want;
+      break;
+    }
+    case 'resupply': {
+      if (ui.sel) issue(g, { type: 'resupply', soldierId: ui.sel });
       break;
     }
     case 'guns': {
@@ -748,17 +767,17 @@ function tapMap(px: number, py: number) {
   if (ui.item && !st) {
     if (canPlace(g, c.x, c.y, ui.item)) {
       place(g, c.x, c.y, ui.item);
-      if (ui.item === 'tower' && !g.soldiers.some((o) => o.state !== 'dead' && o.post.x === c.x && o.post.y === c.y))
-        say('塔は兵士がいないと撃ちません。兵士をタップ → 塔をタップで登らせる');
+      if ((ui.item === 'tower' || ui.item === 'perch') && !g.soldiers.some((o) => o.state !== 'dead' && o.post.x === c.x && o.post.y === c.y))
+        say(`${ITEMS[ui.item].name}は部隊がいないと撃ちません。部隊をタップ → ${ITEMS[ui.item].name}をタップで登らせる`);
       ui.pop = null;
       save();
     } else if (isHq(c.x, c.y)) say('本部の上には置けません');
     else if (g.money < ITEMS[ui.item].cost) say('お金が足りません');
-    else if (ui.item === 'wall') say('兵士の持ち場には土のうを置けません');
+    else if (ui.item === 'wall') say('部隊の持ち場には土のうを置けません');
   } else if (st) ui.pop = { x: c.x, y: c.y };
   else {
     ui.pop = null;
-    say('下で置く物を選ぶか、兵士をタップしてください');
+    say('下で置く物を選ぶか、部隊をタップしてください');
   }
   renderUI();
 }
@@ -790,11 +809,11 @@ function diamond(x: number, y: number, fill: string | null, stroke?: string) {
   }
 }
 /** 直方体：(x,y) から w×d マス、高さ hz px */
-function box(x: number, y: number, w: number, d: number, hz: number, top: string, left: string, right: string) {
-  const a = toScreen(x, y);
-  const b = toScreen(x + w, y);
-  const c = toScreen(x + w, y + d);
-  const dd = toScreen(x, y + d);
+function box(x: number, y: number, w: number, d: number, hz: number, top: string, left: string, right: string, base = 0) {
+  const a = toScreen(x, y, base);
+  const b = toScreen(x + w, y, base);
+  const c = toScreen(x + w, y + d, base);
+  const dd = toScreen(x, y + d, base);
   ctx.fillStyle = left;
   ctx.beginPath();
   ctx.moveTo(dd.x, dd.y);
@@ -837,9 +856,12 @@ function drawBar(cx: number, cy: number, w: number, r: number, color: string) {
 const towerH = () => 16 * unit();
 /** 本部の高さ（マスにくらべて低く） */
 const HQ_H = 18;
+const perchH = () => 10 * unit();
+const liftOf = (st: Struct | null | undefined) =>
+  !st || st.hp <= 0 ? 0 : st.kind === 'tower' ? towerH() : st.kind === 'perch' ? perchH() : 0;
 function soldierLift(s: Soldier) {
-  if (g.phase === 'raid') return onTower(g, s) ? towerH() : 0;
-  return at(g, s.post.x, s.post.y)?.kind === 'tower' ? towerH() : 0;
+  if (g.phase === 'raid') return liftOf(onHigh(g, s));
+  return liftOf(at(g, s.post.x, s.post.y));
 }
 function person(x: number, y: number, lift: number, color: string, edge: string, k = 1, thick = 1) {
   const u = unit();
@@ -880,6 +902,23 @@ function drawStruct(x: number, y: number, st: Struct) {
       ctx.lineTo(p.x + (k * 8 + 4) * u, p.y + 3 * u);
       ctx.fill();
     }
+  } else if (st.kind === 'perch') {
+    // 見張り台：木の脚の上に板
+    const broken = st.hp <= 0;
+    if (broken) {
+      box(x + 0.2, y + 0.2, 0.6, 0.6, 3 * u, '#5a4a36', '#3a2e22', '#4a3c2c');
+      return;
+    }
+    for (const [lx, ly] of [
+      [0.2, 0.2],
+      [0.72, 0.2],
+      [0.2, 0.72],
+      [0.72, 0.72],
+    ])
+      box(x + lx, y + ly, 0.08, 0.08, perchH(), '#8a6a44', '#5a4228', '#6a5032');
+    box(x + 0.14, y + 0.14, 0.72, 0.72, 3 * u, '#b08a5a', '#6a5032', '#7a5c3a', perchH() - 3 * u);
+    const p = toScreen(x + 0.5, y + 0.5, perchH());
+    if (st.hp < maxHpOf(st)) bar(p.x, p.y - 14 * u, 16 * u, st.hp / maxHpOf(st), '#e8a04a');
   } else {
     const broken = st.hp <= 0;
     box(x + 0.12, y + 0.12, 0.76, 0.76, broken ? 8 * u : towerH(), broken ? '#4a4a4a' : '#6a7a88', '#3c4a56', '#4c5a66');
@@ -1029,27 +1068,90 @@ function draw(now: number) {
           return;
         }
         const isSel = s.id === ui.sel;
-        const p = person(x, y, soldierLift(s), soldierLift(s) ? '#9fd8d0' : '#4fd1c5', isSel ? '#e8a04a' : '#c9fff8', 1, isSel ? 3 : 1);
-        if (s.hp < soldierMaxHp(s)) bar(p.x, p.y - 16 * u, 14 * u, s.hp / soldierMaxHp(s), '#7fd08a');
+        const lift = soldierLift(s);
+        // 部下は隊長のまわりに小さく並ぶ（奥の者から描く）
+        const n = s.members;
+        const spots = [
+          [-0.26, -0.1],
+          [0.1, -0.26],
+          [-0.1, 0.24],
+          [0.26, 0.08],
+          [0, -0.34],
+        ].slice(0, n);
+        const back = spots.filter(([a, b]) => a + b < 0);
+        const front = spots.filter(([a, b]) => a + b >= 0);
+        const mc = lift ? '#8cc8c0' : '#3fb5aa';
+        for (const [a, b] of back) person(x + a, y + b, lift, mc, '#1f5a54', 0.72);
+        const p = person(x, y, lift, lift ? '#9fd8d0' : '#4fd1c5', isSel ? '#e8a04a' : '#c9fff8', 1, isSel ? 3 : 1);
+        for (const [a, b] of front) person(x + a, y + b, lift, mc, '#1f5a54', 0.72);
+        const r = squadHpRatio(s);
+        if (r < 1) bar(p.x, p.y - 16 * u, 16 * u, r, n <= 1 ? '#e2553f' : '#7fd08a');
+        if (s.resupply) {
+          barQueue.push(() => {
+            ctx.font = `${Math.max(9, 10 * u)}px DotGothic16, monospace`;
+            ctx.textAlign = 'center';
+            ctx.fillStyle = 'rgba(20,60,40,.9)';
+            const w2 = ctx.measureText('補充中').width + 6;
+            ctx.fillRect(p.x - w2 / 2, p.y - 30 * u, w2, 13 * u);
+            ctx.fillStyle = '#c8ffd8';
+            ctx.fillText('補充中', p.x, p.y - 20 * u);
+          });
+        }
       },
     });
   }
   const raid = g.raid;
   if (raid) {
+    // 船：同じ船の敵をまとめて1そうに描き、上陸する場所までの進路を点線で出す
+    const boats = new Map<number, { x: number; y: number; n: number; dir: number }>();
+    for (const e of raid.enemies) {
+      if (e.landed) continue;
+      const b = boats.get(e.boat) ?? { x: 0, y: 0, n: 0, dir: e.dir };
+      b.x += e.x;
+      b.y += e.y;
+      b.n++;
+      boats.set(e.boat, b);
+    }
+    for (const b of boats.values()) {
+      const bx = b.x / b.n;
+      const by = b.y / b.n;
+      const tx = Math.max(0.5, Math.min(W - 0.5, bx));
+      const ty = Math.max(0.5, Math.min(W - 0.5, by));
+      const a = toScreen(bx, by);
+      const t = toScreen(tx, ty);
+      ctx.strokeStyle = 'rgba(255,138,106,.8)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(t.x, t.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // 上陸する場所の印
+      diamond(Math.floor(tx), Math.floor(ty), 'rgba(226,85,63,.28)', '#e2553f');
+      items.push({
+        d: bx + by - 1.2,
+        f: () => {
+          const p = toScreen(bx, by);
+          const rot = b.dir % 2 ? 0.46 : -0.46;
+          ctx.fillStyle = '#8a6a44';
+          ctx.beginPath();
+          ctx.ellipse(p.x, p.y + 2 * u, 22 * u, 9 * u, rot, 0, 7);
+          ctx.fill();
+          ctx.strokeStyle = '#3a2a1a';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.fillStyle = '#c9a878';
+          ctx.beginPath();
+          ctx.ellipse(p.x, p.y, 18 * u, 6.5 * u, rot, 0, 7);
+          ctx.fill();
+        },
+      });
+    }
     for (const e of raid.enemies) {
       items.push({
         d: e.x + e.y - 1 + 0.15,
         f: () => {
-          if (!e.landed) {
-            const p = toScreen(e.x, e.y);
-            ctx.fillStyle = '#c9c2b0';
-            ctx.beginPath();
-            ctx.ellipse(p.x, p.y, 15 * u, 7 * u, e.dir % 2 ? 0.46 : -0.46, 0, 7);
-            ctx.fill();
-            ctx.strokeStyle = '#5a5040';
-            ctx.lineWidth = 1;
-            ctx.stroke();
-          }
           const k = e.captain ? 1.4 : e.kind === 'sniper' ? 0.85 : 1;
           const color = e.captain ? '#e8d070' : e.kind === 'sniper' ? '#8a9a5a' : '#c6d07a';
           const p = person(e.x, e.y, e.landed ? 0 : 3 * u, color, '#4a5020', k);
@@ -1153,6 +1255,8 @@ function loop(now: number) {
   toScreen,
   renderUI,
   lookAt,
+  step,
+  zoomBy,
   get g() {
     return g;
   },
