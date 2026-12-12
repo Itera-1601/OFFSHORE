@@ -34,6 +34,7 @@ import {
   rankOf,
   repair,
   repairAll,
+  damagedCount,
   repairAllCost,
   repairCost,
   sell,
@@ -189,7 +190,7 @@ function renderCtrl() {
         <button class="cb" data-act="hire" ${g.money < HIRE_COST ? 'disabled' : ''}>兵士を雇う<small>${yen(HIRE_COST)}</small></button>
       </div>
       <div class="row">
-        <button class="cb" data-act="repairAll" ${rc === 0 || g.money < rc ? 'disabled' : ''}>全部直す<small>${yen(rc)}</small></button>
+        <button class="cb ${rc > 0 ? 'on' : ''}" data-act="repairAll" ${rc === 0 ? 'disabled' : ''}>${rc === 0 ? '直す物なし' : `まとめて直す（${damagedCount(g)}）`}<small>${rc === 0 ? '' : yen(rc)}</small></button>
         <button class="cb go" data-act="raid">襲撃へ ▶</button>
       </div>
     </div>`;
@@ -310,8 +311,11 @@ app.addEventListener('click', (ev) => {
     case 'ammo':
       buyAmmo(g);
       break;
-    case 'repairAll':
-      repairAll(g);
+    case 'repairAll': {
+      const r = repairAll(g);
+      say(r.left ? `${r.fixed}個直した（${yen(r.spent)}）。お金が足りず${r.left}個残っている` : `${r.fixed}個直した（${yen(r.spent)}）`);
+      break;
+    }
       break;
     case 'raid':
       ui.pop = null;

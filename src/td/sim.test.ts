@@ -14,6 +14,7 @@ import {
   nextDay,
   place,
   repair,
+  repairAll,
   planRaid,
   ring,
   sell,
@@ -95,6 +96,19 @@ describe('TD試作（斜め見下ろし）のシミュレーション', () => {
     expect(g.phase).toBe('result');
     expect(s.post).not.toEqual({ x: 2, y: 2 });
     expect(at(g, s.post.x, s.post.y)?.kind).not.toBe('wall');
+  });
+
+  it('まとめて直す：お金が足りなければ直せるだけ直す', () => {
+    const g = newGame(9);
+    g.money = 1000;
+    for (const p of ring(3)) place(g, p.x, p.y, 'wall');
+    for (const p of ring(3)) at(g, p.x, p.y)!.hp = 0;
+    g.money = 30;
+    const r = repairAll(g);
+    expect(r.fixed).toBeGreaterThan(0);
+    expect(r.left).toBeGreaterThan(0);
+    g.money = 1000;
+    expect(repairAll(g).left).toBe(0);
   });
 
   it('弾は発注で買った分だけ。襲撃中にお金は増えない', () => {

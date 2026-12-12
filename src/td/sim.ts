@@ -355,8 +355,24 @@ export function repair(g: Game, x: number, y: number) {
   return true;
 }
 export const repairAllCost = (g: Game) => g.grid.reduce((a, st) => a + (st ? repairCost(st) : 0), 0);
+/** 傷んだ物の数 */
+export const damagedCount = (g: Game) => g.grid.filter((st) => st && repairCost(st) > 0).length;
+/**
+ * まとめて直す。お金が足りなければ、本部に近い物から直せるだけ直す
+ * 直した数と使ったお金を返す
+ */
 export function repairAll(g: Game) {
-  for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) if (at(g, x, y)) repair(g, x, y);
+  const list: { x: number; y: number; d: number }[] = [];
+  for (let y = 0; y < W; y++)
+    for (let x = 0; x < W; x++) {
+      const st = at(g, x, y);
+      if (st && repairCost(st) > 0) list.push({ x, y, d: Math.hypot(x + 0.5 - CENTER, y + 0.5 - CENTER) });
+    }
+  list.sort((a, b) => a.d - b.d);
+  let n = 0;
+  const m0 = g.money;
+  for (const p of list) if (repair(g, p.x, p.y)) n++;
+  return { fixed: n, left: list.length - n, spent: m0 - g.money };
 }
 /** 売ると、払った額（強化の分も含む）の9割が戻る */
 export const sellValue = (st: Struct) => Math.floor(st.spent * 0.9);
