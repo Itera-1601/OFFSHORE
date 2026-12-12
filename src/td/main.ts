@@ -1,35 +1,32 @@
 /**
- * TD版の試作：画面と操作
- * 横から見た拠点を canvas に描き、操作は画面下の欄（DOM）で受ける。
- * スマホ横向きでもタップだけで全部操作できるようにしている。
+ * TD版の試作：画面と操作（斜め見下ろし・クラクラ風）
+ * マス目を斜め上から見た形で canvas に描き、操作は画面下の欄（DOM）で受ける。
+ * スマホ横向きでもタップだけで全部操作できる。1本指で動かす・2本指で拡大縮小。
  */
 import './td.css';
 import {
-  CELL0,
-  GUN_SHOT_COST,
+  AMMO_PACK,
+  CENTER,
+  DIR_NAMES,
   HIRE_COST,
-  HQ_HALF,
+  HQ,
   ITEMS,
-  SEA_GAP,
-  SIDES,
-  ENEMY_NAMES,
-  GUN_RANGE,
-  LAYER_NAMES,
-  canSell,
-  cellX,
-  col,
-  isUp,
-  structsOf,
-  deckEdge,
+  W,
+  at,
+  buyAmmo,
+  canPlace,
+  canStand,
   forecast,
   gradeOf,
   hire,
+  inGrid,
   isBigRaid,
+  isHq,
   issue,
-  key,
   maxHpOf,
   newGame,
   nextDay,
+  onTower,
   place,
   rankOf,
   repair,
@@ -38,31 +35,28 @@ import {
   repairCost,
   sell,
   sellValue,
-  setSide,
-  sideName,
+  setPost,
   soldierMaxHp,
   startRaid,
   step,
   structName,
+  towerRange,
   upgrade,
-  WALL_HP as WALL_MAX,
   upgradeCost,
-  type Column,
   type Game,
-  type Layer,
-  type Side,
   type Soldier,
+  type Struct,
   type StructKind,
 } from './sim';
 
-const SAVE_KEY = 'offshore-td-proto-v2';
+const SAVE_KEY = 'offshore-td-proto-v3';
 
 function load(): Game {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) {
       const g = JSON.parse(raw) as Game;
-      if (g && g.version === 2 && g.phase === 'build' && g.cells) return g;
+      if (g && g.version === 3 && g.phase === 'build' && Array.isArray(g.grid)) return g;
     }
   } catch {
     /* 読めなければ新しく始める */
@@ -82,11 +76,13 @@ let g = load();
 const ui = {
   item: 'wall' as StructKind | null,
   sel: null as number | null,
-  pop: null as { side: Side; i: number } | null,
+  pop: null as { x: number; y: number } | null,
   log: false,
   paused: false,
   speed: 1,
 };
+let hint: { text: string; at: number } | null = null;
+const say = (text: string) => (hint = { text, at: performance.now() });
 
 /* ───────── 骨組み ───────── */
 const app = document.getElementById('app')!;
@@ -105,7 +101,7 @@ const ctx = cv.getContext('2d')!;
 const yen = (n: number) => `$${Math.floor(n).toLocaleString()}`;
 const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
 
-/* ───────── 画面の上の帯 ───────── */
+/* ───────── 上の帯 ───────── */
 function renderTop() {
   const hp = Math.max(0, g.hqHp / g.hqMax) * 100;
   const phase =
@@ -114,7 +110,7 @@ function renderTop() {
       : g.phase === 'build'
         ? `<span class="chip build">建築</span>`
         : `<span class="chip">結果</span>`;
-  const raidBtns =
+  const right =
     g.phase === 'raid'
       ? `<span class="chip">指示が届くまで ${g.delay}秒</span>
          <button class="tb ${ui.paused ? 'on' : ''}" data-act="pause">${ui.paused ? '▶' : '⏸'}</button>
@@ -124,7 +120,8 @@ function renderTop() {
     <span class="chip date">${g.day}日目 / ${g.lastDay}</span>${phase}
     <span class="chip">本部 <span class="hpbar"><b style="width:${hp}%"></b></span></span>
     <span class="chip">${yen(g.money)}</span>
-    <span class="sp"></span>${raidBtns}`;
+    <span class="chip">機関銃の弾 ${g.ammo}</span>
+    <span class="sp"></span>${right}`;
 }
 
 /* ───────── 兵士の札 ───────── */
@@ -132,23 +129,14 @@ function card(s: Soldier) {
   const cls = ['sc'];
   if (ui.sel === s.id) cls.push('sel');
   if (s.state === 'dying') cls.push('dying');
-  if (s.gun) cls.push('gun');
-  if (s.goSide !== null) cls.push('moving');
+  if (g.phase === 'raid' ? !!onTower(g, s) : at(g, s.post.x, s.post.y)?.kind === 'tower') cls.push('gun');
   const hp = (s.hp / soldierMaxHp(s)) * 100;
-  const st = s.stats;
-  const title = `射撃${rankOf(st.shoot)} 体力${rankOf(st.hp)} 機動${rankOf(st.move)} 冷静${rankOf(st.calm)}`;
-  return `<div class="${cls.join(' ')}" data-act="sel" data-id="${s.id}" title="${title}">
-    <span class="gr">${gradeOf(st)}</span><div class="face"></div><span class="nm">${esc(s.name)}</span>
+  return `<div class="${cls.join(' ')}" data-act="sel" data-id="${s.id}">
+    <span class="gr">${gradeOf(s.stats)}</span><div class="face"></div><span class="nm">${esc(s.name)}</span>
     <div class="hpb"><b style="width:${hp}%;${s.state === 'dying' ? 'background:var(--bad)' : ''}"></b></div></div>`;
 }
-function squad(side: Side) {
-  // 移動中の兵士は行き先の欄に出す
-  const list = g.soldiers.filter((s) => (s.goSide ?? s.side) === side);
-  const selS = g.soldiers.find((s) => s.id === ui.sel);
-  const drop = selS && (selS.goSide ?? selS.side) !== side && selS.state === 'ok';
-  const hd = `<div class="hd">${side < 0 ? '◀<br>左' : '右<br>▶'}</div>`;
-  const cards = list.map(card).join('');
-  return `<div class="squad ${drop ? 'drop' : ''}" data-act="drop" data-side="${side}">${side < 0 ? hd + cards : cards + hd}</div>`;
+function squad() {
+  return `<div class="squad">${g.soldiers.filter((s) => s.state !== 'dead').map(card).join('')}</div>`;
 }
 function selectedInfo() {
   const s = g.soldiers.find((x) => x.id === ui.sel);
@@ -160,46 +148,42 @@ function selectedInfo() {
 /* ───────── 下の操作欄 ───────── */
 function renderCtrl() {
   if (g.phase === 'raid') {
-    const side = (s: Side) => {
-      const on = gunsShown(s);
-      return `<div class="col lr">${squad(s)}
+    const raid = g.raid!;
+    const fb = pending.fallback ?? raid.fallback;
+    const guns = pending.guns ?? raid.gunsOn;
+    ctrl.innerHTML = `
+      <div class="col" style="flex:1.7">${squad()}
+        <div class="note">${ui.sel ? selectedInfo() + ' → 地図の行き先をタップで移す' : '兵士をタップ → 地図の行き先をタップで持ち場を移す'}</div></div>
+      <div class="col" style="flex:1;border-left:2px solid var(--line)">
         <div class="row">
-          <button class="cb red" data-act="fallback" data-side="${s}">下がる</button>
-          <button class="cb ${on ? 'on' : 'off'}" data-act="guns" data-side="${s}">兵器<br>${on ? '撃つ' : '止める'}</button>
-        </div></div>`;
-    };
-    ctrl.innerHTML = `${side(-1)}
-      <div class="col mid">
-        <div class="note">${ui.sel ? selectedInfo() + '<br>→ 反対側の欄をタップで移す' : '兵士の札をタップ → 反対側の欄をタップで移す'}</div>
-        <div class="note">機関銃は1発 ${yen(GUN_SHOT_COST)}（専用弾）</div>
-      </div>${side(1)}`;
+          <button class="cb red" data-act="fallback">${fb ? '持ち場に<br>戻る' : '下がる'}</button>
+          <button class="cb ${guns ? 'on' : 'off'}" data-act="guns">兵器<br>${guns ? '撃つ' : '止める'}</button>
+        </div>
+        <div class="note">下がる：持ち場が外側の兵士は本部のまわりへ</div></div>`;
     return;
   }
   if (g.phase !== 'build') {
     ctrl.innerHTML = '';
     return;
   }
-  // 建築
   const it = (k: StructKind) =>
-    `<button class="cb ${ui.item === k ? 'sel' : ''}" data-act="item" data-k="${k}" ${g.money < ITEMS[k].cost ? 'disabled' : ''}>${k === 'wall' ? '壁（土のう）' : ITEMS[k].name}<small>${yen(ITEMS[k].cost)}</small></button>`;
+    `<button class="cb ${ui.item === k ? 'sel' : ''}" data-act="item" data-k="${k}" ${g.money < ITEMS[k].cost ? 'disabled' : ''}>${ITEMS[k].name}<small>${yen(ITEMS[k].cost)}${k === 'wall' ? '/マス' : ''}</small></button>`;
   const rc = repairAllCost(g);
   ctrl.innerHTML = `
-    <div class="col lr">
-      <div class="row">${it('wall')}${it('spike')}</div>
-      <div class="row">${it('gun')}${it('scaffold')}</div>
-      <div class="note">選んでマスをタップで置く。足場を置くと、その上にも兵器を置ける（上の方をタップ）。置く物を選ばずにタップで強化・直す・売る</div>
+    <div class="col" style="flex:2">
+      <div class="row">${it('wall')}${it('spike')}${it('tower')}</div>
+      ${squad()}
+      <div class="note">${ui.sel ? selectedInfo() + ' → 持ち場にするマスをタップ' : ui.item === 'wall' ? '土のうは指でなぞると続けて置ける' : '兵士をタップ → マスをタップで持ち場を決める'}</div>
     </div>
-    <div class="col mid">
-      ${squad(-1)}${squad(1)}
+    <div class="col" style="flex:1;border-left:2px solid var(--line)">
       <div class="row">
-        <button class="cb" data-act="hire" data-side="-1" ${g.money < HIRE_COST ? 'disabled' : ''}>左に雇う<small>${yen(HIRE_COST)}</small></button>
-        <button class="cb" data-act="hire" data-side="1" ${g.money < HIRE_COST ? 'disabled' : ''}>右に雇う<small>${yen(HIRE_COST)}</small></button>
+        <button class="cb" data-act="ammo" ${g.money < AMMO_PACK.cost ? 'disabled' : ''}>弾を買う<small>${AMMO_PACK.count}発 ${yen(AMMO_PACK.cost)}</small></button>
+        <button class="cb" data-act="hire" ${g.money < HIRE_COST ? 'disabled' : ''}>兵士を雇う<small>${yen(HIRE_COST)}</small></button>
       </div>
-    </div>
-    <div class="col lr" style="flex:1">
-      <div class="note">${ui.sel ? selectedInfo() : '兵士の札をタップ → 反対側の欄をタップで移す'}</div>
-      <button class="cb" data-act="repairAll" ${rc === 0 || g.money < rc ? 'disabled' : ''}>全部直す<small>${yen(rc)}</small></button>
-      <button class="cb go" data-act="raid">襲撃へ進む ▶</button>
+      <div class="row">
+        <button class="cb" data-act="repairAll" ${rc === 0 || g.money < rc ? 'disabled' : ''}>全部直す<small>${yen(rc)}</small></button>
+        <button class="cb go" data-act="raid">襲撃へ ▶</button>
+      </div>
     </div>`;
 }
 
@@ -209,18 +193,19 @@ function renderOver() {
   if (g.phase === 'build') {
     const f = forecast(g);
     h += `<div class="fc">今夜の予報（諜報：中）<br>規模 <b>${f.size}</b> ／ <b>${f.lean}</b><br>敵 ${f.kinds.join('・')}${f.fresh.length ? `<br><b>新しい敵：${f.fresh.join('・')}</b>` : ''}${f.big ? '<br><b>大襲撃・隊長が来る</b>' : ''}</div>`;
-    if (ui.pop) h += popHtml(ui.pop.side, ui.pop.i);
-    if (hint && performance.now() - hint.at < 2500) h += `<div class="toast">${esc(hint.text)}</div>`;
+    if (ui.pop) h += popHtml(ui.pop.x, ui.pop.y);
   }
+  if (hint && performance.now() - hint.at < 2500) h += `<div class="toast">${esc(hint.text)}</div>`;
   if (g.phase === 'raid') {
     const last = g.reports[g.reports.length - 1];
-    if (last && g.raid && g.raid.t - last.t < 5) h += `<div class="toast ${last.kind}" data-act="look" data-side="${last.side ?? 0}">${esc(last.text)}</div>`;
+    if (last && g.raid && g.raid.t - last.t < 5 && !(hint && performance.now() - hint.at < 2500))
+      h += `<div class="toast ${last.kind}" data-act="look" data-i="${g.reports.length - 1}">${esc(last.text)}</div>`;
     h += `<button class="logbtn" data-act="log">報告 ${g.reports.length}</button>`;
     if (ui.paused) h += `<div class="pausemark">一時停止中</div>`;
     if (ui.log) {
       h += `<div class="drawer"><h3><span>兵士からの報告${ui.paused ? '（一時停止中）' : ''}</span><button class="tb" data-act="log">✕</button></h3>
         <div class="log">${g.reports
-          .map((r) => `<div class="msg ${r.kind}" data-act="look" data-side="${r.side ?? 0}"><div class="h">${r.side ? sideName(r.side) + ' ・ ' : ''}${Math.floor(r.t)}秒</div>${esc(r.text)}</div>`)
+          .map((r, i) => `<div class="msg ${r.kind}" data-act="look" data-i="${i}"><div class="h">${Math.floor(r.t)}秒</div>${esc(r.text)}</div>`)
           .reverse()
           .join('')}</div></div>`;
     }
@@ -229,56 +214,46 @@ function renderOver() {
     const r = g.lastResult;
     h += `<div class="modal"><div class="box">
       <h2>${r.day}日目をしのいだ</h2>
-      <div>倒した敵 ${r.kills} ／ 襲撃 ${r.time}秒</div>
-      <div>敵から ${yen(r.earned)} ／ 日の収入 ${yen(r.income)} ／ 専用弾 −${yen(r.ammoSpent)}</div>
+      <div>倒した敵 ${r.kills} ／ 襲撃 ${r.time}秒 ／ 機関銃の弾 −${r.ammoUsed}発</div>
+      <div>収入 ${yen(r.income)} ＋ 倒した分 ${yen(r.bonus)}</div>
       ${r.saved.length ? `<div>持ちこたえた：${r.saved.map(esc).join('、')}</div>` : ''}
       ${r.dead.length ? `<div style="color:var(--bad)">死んだ：${r.dead.map(esc).join('、')}</div>` : ''}
-      <div class="note">壁の修理は次の建築で（全部で ${yen(repairAllCost(g))}）</div>
+      <div class="note">壊れた物の修理は次の建築で（全部で ${yen(repairAllCost(g))}）</div>
       <button class="cb go" data-act="next">${r.day + 1}日目へ ▶</button></div></div>`;
   }
   if (g.phase === 'lost' || g.phase === 'won') {
     const won = g.phase === 'won';
     h += `<div class="modal"><div class="box">
       <h2>${won ? `${g.lastDay}日をしのぎきった！` : `${g.day}日目、本部が落ちた`}</h2>
-      <div class="note">試作はここまで。${won ? '大襲撃も越えました。' : ''}</div>
+      <div class="note">試作はここまで。</div>
       <button class="cb go" data-act="reset">最初から</button></div></div>`;
   }
   if (g.phase === 'build' || g.phase === 'raid')
-    h += `<div class="nav"><button class="tb" data-act="look" data-side="-1">◀ 左</button><button class="tb" data-act="look" data-side="0">本部</button><button class="tb" data-act="look" data-side="1">右 ▶</button></div>`;
+    h += `<div class="nav"><button class="tb" data-act="zoom" data-z="-1">−</button><button class="tb" data-act="zoom" data-z="0">全体</button><button class="tb" data-act="zoom" data-z="1">＋</button></div>`;
   over.innerHTML = h;
 }
 
-function layerHtml(c: Column, layer: Layer) {
-  const st = c[layer]!;
+function popHtml(x: number, y: number) {
+  const st = at(g, x, y);
+  if (!st) return '';
   const uc = upgradeCost(st);
   const rc = repairCost(st);
   const next = st.kind === 'wall' && uc !== null ? `→${['土のう', '木の柵', 'コンクリート', '鉄板'][st.lv]}` : '';
   const info =
-    st.kind === 'wall'
-      ? `体力 ${Math.round(st.hp)}/${maxHpOf(st)}`
-      : st.kind === 'gun'
-        ? `射程 ${layer === 'upper' ? GUN_RANGE.upper : GUN_RANGE.ground}`
-        : st.kind === 'spike'
-          ? '遅くして傷'
-          : '上に兵器を置ける';
-  const btn = (act: string, label: string, sub: string, off: boolean) =>
-    `<button class="cb" data-act="${act}" data-layer="${layer}" ${off ? 'disabled' : ''}>${label}<small>${sub}</small></button>`;
-  return `<div class="lrow"><div class="lname">${LAYER_NAMES[layer]}：${structName(st)}${st.kind === 'scaffold' ? '' : ` Lv${st.lv}`}<br><span class="note">${info}</span></div>
-    ${st.kind === 'scaffold' ? '' : btn('up', '強化' + next, uc === null ? '最大' : yen(uc), uc === null || g.money < uc)}
-    ${st.kind === 'wall' ? btn('fix', '直す', yen(rc), rc === 0 || g.money < rc) : ''}
-    ${btn('sell', '売る', '+' + yen(sellValue(st)), !canSell(c, layer))}</div>`;
-}
-
-function popHtml(side: Side, i: number) {
-  const c = col(g, side, i);
-  const list = structsOf(c);
-  if (!list.length) return '';
-  const pos = cellToScreen(side, i);
-  const w = Math.min(330, field.clientWidth - 8);
-  const left = Math.max(4, Math.min(field.clientWidth - w - 4, pos.x - w / 2));
-  return `<div class="pop" style="left:${left}px;top:4px;width:${w}px">
-    <div class="t">${sideName(side)} ${i + 1}列目 <button class="tb" data-act="closepop" style="float:right;min-height:1.6em">✕</button></div>
-    ${list.map(({ layer }) => layerHtml(c, layer)).join('')}</div>`;
+    st.kind === 'spike' ? '通る敵を遅くして傷を与える' : `体力 ${Math.round(st.hp)}/${maxHpOf(st)}${st.kind === 'tower' ? ` ・射程 ${towerRange(st.lv).toFixed(1)}マス・兵士を置くと登って撃つ` : ''}`;
+  // 選んだマスを隠さないよう、マスが上半分なら下に、下半分なら上に出す
+  const p = toScreen(x + 0.5, y + 0.5);
+  const w = Math.min(300, field.clientWidth - 8);
+  const left = Math.max(4, Math.min(field.clientWidth - w - 4, p.x - w / 2));
+  const vpos = p.y < view.h / 2 ? 'bottom:4px' : 'top:4px';
+  return `<div class="pop" style="left:${left}px;${vpos};width:${w}px">
+    <div class="t">${structName(st)}${st.kind === 'spike' ? '' : ` Lv${st.lv}`} <button class="tb" data-act="closepop" style="float:right;min-height:1.6em">✕</button></div>
+    <div class="note">${info}</div>
+    <div class="row">
+      <button class="cb" data-act="up" ${uc === null || g.money < uc ? 'disabled' : ''}>強化${next}<small>${uc === null ? '最大' : yen(uc)}</small></button>
+      ${st.kind === 'spike' ? '' : `<button class="cb" data-act="fix" ${rc === 0 || g.money < rc ? 'disabled' : ''}>直す<small>${yen(rc)}</small></button>`}
+      <button class="cb" data-act="sell">売る<small>+${yen(sellValue(st))}</small></button>
+    </div></div>`;
 }
 
 function renderUI() {
@@ -287,12 +262,15 @@ function renderUI() {
   renderOver();
 }
 
-/* ───────── 操作 ───────── */
+/* ───────── ボタンの操作 ───────── */
+/** 届く前でもボタンの見た目を先に変える */
+const pending: { fallback?: boolean; guns?: boolean } = {};
+
+let resetArmed = 0;
 app.addEventListener('click', (ev) => {
   const el = (ev.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
   if (!el) return;
   const act = el.dataset.act!;
-  const side = Number(el.dataset.side) as Side;
   switch (act) {
     case 'pause':
       ui.paused = !ui.paused;
@@ -302,48 +280,28 @@ app.addEventListener('click', (ev) => {
       break;
     case 'log':
       ui.log = !ui.log;
-      ui.paused = ui.log ? true : ui.paused;
+      if (ui.log) ui.paused = true;
       break;
     case 'item':
       ui.item = ui.item === el.dataset.k ? null : (el.dataset.k as StructKind);
       ui.pop = null;
+      ui.sel = null;
       break;
     case 'sel': {
       const id = Number(el.dataset.id);
-      const cur = g.soldiers.find((x) => x.id === ui.sel);
-      const tgt = g.soldiers.find((x) => x.id === id);
-      // 選んでいる兵士がいて、反対側の札をタップしたら、そちらへ移す
-      if (cur && tgt && (cur.goSide ?? cur.side) !== (tgt.goSide ?? tgt.side)) {
-        const to = (tgt.goSide ?? tgt.side) as Side;
-        if (g.phase === 'raid' && cur.state === 'ok') issue(g, { type: 'move', soldierId: cur.id, to });
-        if (g.phase === 'build') setSide(g, cur.id, to);
-        ui.sel = null;
-        break;
-      }
       ui.sel = ui.sel === id ? null : id;
-      break;
-    }
-    case 'drop': {
-      const s = g.soldiers.find((x) => x.id === ui.sel);
-      if (s && (s.goSide ?? s.side) !== side) {
-        if (g.phase === 'raid' && s.state === 'ok') issue(g, { type: 'move', soldierId: s.id, to: side });
-        if (g.phase === 'build') setSide(g, s.id, side);
-        ui.sel = null;
+      if (ui.sel !== null) {
+        ui.item = null;
+        ui.pop = null;
       }
       break;
     }
     case 'hire':
-      hire(g, side);
+      if (hire(g)) say('兵士を雇いました。本部のそばに立っています');
       break;
-    case 'fallback':
-      issue(g, { type: 'fallback', side });
+    case 'ammo':
+      buyAmmo(g);
       break;
-    case 'guns': {
-      const want = !gunsShown(side);
-      issue(g, { type: 'guns', side, on: want });
-      pendingGuns[key(side)] = want;
-      break;
-    }
     case 'repairAll':
       repairAll(g);
       break;
@@ -352,407 +310,622 @@ app.addEventListener('click', (ev) => {
       ui.sel = null;
       ui.log = false;
       ui.paused = false;
-      pendingGuns = {};
+      delete pending.fallback;
+      delete pending.guns;
       startRaid(g);
       break;
     case 'next':
       nextDay(g);
+      ui.item = 'wall';
       save();
       break;
-    case 'reset':
-      if (g.phase === 'build' && !confirmReset()) return;
+    case 'reset': {
+      if (g.phase === 'build') {
+        const now = Date.now();
+        if (now - resetArmed > 2500) {
+          resetArmed = now;
+          el.textContent = 'もう一度押すと最初から';
+          return;
+        }
+      }
       g = newGame(Math.floor(Math.random() * 100000) + 1);
       ui.pop = null;
       ui.sel = null;
       save();
+      fitAll();
       break;
+    }
     case 'up':
-      if (ui.pop) upgrade(g, ui.pop.side, ui.pop.i, el.dataset.layer as Layer);
+      if (ui.pop) upgrade(g, ui.pop.x, ui.pop.y);
       break;
     case 'fix':
-      if (ui.pop) repair(g, ui.pop.side, ui.pop.i, el.dataset.layer as Layer);
+      if (ui.pop) repair(g, ui.pop.x, ui.pop.y);
       break;
     case 'sell':
-      if (ui.pop) sell(g, ui.pop.side, ui.pop.i, el.dataset.layer as Layer);
-      if (ui.pop && !structsOf(col(g, ui.pop.side, ui.pop.i)).length) ui.pop = null;
-      break;
-    case 'look':
-      lookAt(Number(el.dataset.side) as Side | 0);
-      if (ui.log && el.classList.contains('msg')) ui.log = false;
+      if (ui.pop) sell(g, ui.pop.x, ui.pop.y);
+      ui.pop = null;
       break;
     case 'closepop':
       ui.pop = null;
       break;
+    case 'fallback': {
+      const want = !(pending.fallback ?? g.raid!.fallback);
+      issue(g, { type: 'fallback', on: want });
+      pending.fallback = want;
+      break;
+    }
+    case 'guns': {
+      const want = !(pending.guns ?? g.raid!.gunsOn);
+      issue(g, { type: 'guns', on: want });
+      pending.guns = want;
+      break;
+    }
+    case 'look': {
+      const r = g.reports[Number(el.dataset.i)];
+      if (r?.at) lookAt(r.at.x, r.at.y);
+      if (ui.log && el.classList.contains('msg')) ui.log = false;
+      break;
+    }
+    case 'zoom': {
+      const z = Number(el.dataset.z);
+      if (z === 0) fitAll();
+      else zoomBy(z > 0 ? 1.3 : 1 / 1.3, view.w / 2, view.h / 2);
+      break;
+    }
   }
   if (g.phase === 'build') save();
   renderUI();
 });
 
-/** 兵器の撃つ・止めるは、届く前でもボタンの見た目を先に変える */
-let pendingGuns: Record<string, boolean> = {};
-function gunsShown(s: Side) {
-  return pendingGuns[key(s)] ?? g.raid?.gunsOn[key(s)] ?? true;
+/* ───────── 斜めの座標 ───────── */
+const view = { w: 0, h: 0, tw: 36 };
+/** 画面の真ん中にくるマス目の位置 */
+const cam = { x: CENTER, y: CENTER };
+let camTarget: { x: number; y: number } | null = null;
+let fitTw = 36;
+
+function toScreen(x: number, y: number, z = 0) {
+  const th = view.tw / 2;
+  return {
+    x: view.w / 2 + (x - y - (cam.x - cam.y)) * (view.tw / 2),
+    y: view.h / 2 + (x + y - (cam.x + cam.y)) * (th / 2) - z,
+  };
 }
-
-let resetArmed = 0;
-function confirmReset() {
-  // ダイアログは使わず、2回押しで確かめる
-  const now = Date.now();
-  if (now - resetArmed < 2500) return true;
-  resetArmed = now;
-  const b = topEl.querySelector('[data-act="reset"]');
-  if (b) b.textContent = 'もう一度押すと最初から';
-  return false;
+function toGrid(px: number, py: number) {
+  const th = view.tw / 2;
+  const a = (px - view.w / 2) / (view.tw / 2) + (cam.x - cam.y);
+  const b = (py - view.h / 2) / (th / 2) + (cam.x + cam.y);
+  return { x: (a + b) / 2, y: (b - a) / 2 };
 }
-
-let hint: { text: string; at: number } | null = null;
-
-/** 甲板のマスをタップしたとき（建築中だけ） */
-function tapField(px: number, py: number) {
-  if (g.phase !== 'build') return;
-  const hit = screenToCell(px, py);
-  if (!hit) {
-    ui.pop = null;
-    hint = { text: '甲板の上のマスをタップしてください', at: performance.now() };
-    renderUI();
-    return;
-  }
-  const c = col(g, hit.side, hit.i);
-  const has = structsOf(c).length > 0;
-  if (ui.item) {
-    // 上の方をタップしたら上の段を優先
-    const prefer: Layer | undefined = py < view.deckY - view.scale * SCAFFOLD_H * 0.8 ? 'upper' : undefined;
-    if (g.money < ITEMS[ui.item].cost) {
-      hint = { text: 'お金が足りません', at: performance.now() };
-      if (has) ui.pop = { side: hit.side, i: hit.i };
-    } else if (place(g, hit.side, hit.i, ui.item, prefer)) {
-      ui.pop = null;
-      save();
-    } else if (has) {
-      ui.pop = { side: hit.side, i: hit.i };
-      if (ui.item === 'gun' && !c.scaffold) hint = { text: '甲板がふさがっています。足場を置けば上に置けます', at: performance.now() };
-    }
-  } else if (has) ui.pop = { side: hit.side, i: hit.i };
-  else {
-    ui.pop = null;
-    hint = { text: '下で置く物を選んでください', at: performance.now() };
-  }
-  renderUI();
+function clampCam() {
+  cam.x = Math.max(-2, Math.min(W + 2, cam.x));
+  cam.y = Math.max(-2, Math.min(W + 2, cam.y));
 }
-
-// ドラッグ（スワイプ）で左右に動かす。少ししか動かなければタップ
-// タップは click で受ける（iPhone の Safari でも確実に届くため）。ドラッグした直後の click は無視する
-let drag: { id: number; x0: number; cam0: number; moved: boolean } | null = null;
-let draggedAt = 0;
-const DRAG_PX = 14;
-cv.addEventListener('pointerdown', (ev) => {
-  drag = { id: ev.pointerId, x0: ev.clientX, cam0: cam, moved: false };
-});
-cv.addEventListener('pointermove', (ev) => {
-  if (!drag || drag.id !== ev.pointerId) return;
-  const dx = ev.clientX - drag.x0;
-  if (!drag.moved && Math.abs(dx) > DRAG_PX) {
-    drag.moved = true;
-    drag.x0 = ev.clientX;
-    drag.cam0 = cam;
-  }
-  if (drag.moved) {
-    setCam(drag.cam0 - (ev.clientX - drag.x0) / view.scale);
-    if (ui.pop) {
-      ui.pop = null;
-      renderUI();
-    }
-  }
-});
-const endDrag = (ev: PointerEvent) => {
-  if (!drag || drag.id !== ev.pointerId) return;
-  if (drag.moved) draggedAt = performance.now();
-  drag = null;
-};
-cv.addEventListener('pointerup', endDrag);
-cv.addEventListener('click', (ev) => {
-  if (performance.now() - draggedAt < 300) return;
-  const r = cv.getBoundingClientRect();
-  tapField(ev.clientX - r.left, ev.clientY - r.top);
-});
-cv.addEventListener('pointercancel', () => (drag = null));
-// PC：ホイールでも左右に動かす
-cv.addEventListener(
-  'wheel',
-  (ev) => {
-    ev.preventDefault();
-    const d = Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY;
-    setCam(cam + d / view.scale);
-    if (ui.pop) {
-      ui.pop = null;
-      renderUI();
-    }
-  },
-  { passive: false },
-);
-
-/** 左・本部・右へ画面を動かす（報告を押したときも） */
-function lookAt(side: Side | 0) {
-  camTarget = side === 0 ? 0 : side * (CELL0 + g.cellCount * 0.55);
-}
-
-/* ───────── 描画 ───────── */
-let view = { scale: 20, ox: 0, deckY: 0, w: 0, h: 0 };
-/** 画面の真ん中にくる世界の x（マス） */
-let cam = 0;
-let camTarget: number | null = null;
-const worldHalf = () => deckEdge(g) + SEA_GAP + 1.5;
-function setCam(x: number) {
-  const half = view.w / 2 / view.scale;
-  const lim = Math.max(0, worldHalf() - half);
-  cam = Math.max(-lim, Math.min(lim, x));
+function fitAll() {
+  // 拠点全体（と少しの海）が収まる大きさ
+  fitTw = Math.min((view.w * 0.92) / (W + 2), (view.h * 0.92 * 2) / (W + 2));
+  view.tw = fitTw;
+  cam.x = CENTER;
+  cam.y = CENTER;
   camTarget = null;
+}
+function zoomBy(k: number, px: number, py: number) {
+  const before = toGrid(px, py);
+  view.tw = Math.max(fitTw * 0.8, Math.min(fitTw * 3, view.tw * k));
+  const after = toGrid(px, py);
+  cam.x += before.x - after.x;
+  cam.y += before.y - after.y;
+  clampCam();
+}
+function lookAt(x: number, y: number) {
+  camTarget = { x, y };
+  if (view.tw < fitTw * 1.4) view.tw = fitTw * 1.4;
 }
 
 function resize() {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const w = field.clientWidth;
   const h = field.clientHeight;
+  if (!w || !h) return;
+  const first = view.w === 0;
   cv.width = Math.round(w * dpr);
   cv.height = Math.round(h * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  // 高さに合わせて大きく描く。世界全体が収まるなら、それより大きくはしない
-  const scale = Math.max(w / (2 * worldHalf()), Math.min(h / 5, w / 12));
-  view = { scale, ox: w / 2, deckY: h * 0.68, w, h };
-  setCam(cam);
+  const ratio = view.tw / (fitTw || 1);
+  view.w = w;
+  view.h = h;
+  const prevCam = { ...cam };
+  fitAll();
+  if (!first) {
+    view.tw = fitTw * ratio;
+    cam.x = prevCam.x;
+    cam.y = prevCam.y;
+  }
 }
-window.addEventListener('resize', () => {
-  resize();
-  renderUI();
+new ResizeObserver(() => resize()).observe(field);
+
+/* ───────── 地図の操作（タップ・なぞる・動かす・つまむ） ───────── */
+const pointers = new Map<number, { x: number; y: number }>();
+let gesture: { kind: 'pan' | 'paint' | 'pinch' | 'none'; x0: number; y0: number; cam0: { x: number; y: number }; d0: number; tw0: number; moved: boolean } | null = null;
+let suppressClickUntil = 0;
+let lastPaint = '';
+
+const rel = (ev: PointerEvent | MouseEvent) => {
+  const r = cv.getBoundingClientRect();
+  return { x: ev.clientX - r.left, y: ev.clientY - r.top };
+};
+const cellAt = (px: number, py: number) => {
+  const p = toGrid(px, py);
+  const x = Math.floor(p.x);
+  const y = Math.floor(p.y);
+  return inGrid(x, y) ? { x, y } : null;
+};
+
+function paintAt(px: number, py: number) {
+  const c = cellAt(px, py);
+  if (!c) return;
+  const k = `${c.x},${c.y}`;
+  if (k === lastPaint) return;
+  lastPaint = k;
+  if (place(g, c.x, c.y, 'wall')) {
+    save();
+    renderCtrl();
+    renderTop();
+  }
+}
+
+cv.addEventListener('pointerdown', (ev) => {
+  const p = rel(ev);
+  pointers.set(ev.pointerId, p);
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    gesture = { kind: 'pinch', x0: (a.x + b.x) / 2, y0: (a.y + b.y) / 2, cam0: { ...cam }, d0: Math.hypot(a.x - b.x, a.y - b.y), tw0: view.tw, moved: true };
+    return;
+  }
+  const painting = g.phase === 'build' && ui.item === 'wall' && !ui.sel;
+  gesture = { kind: painting ? 'paint' : 'none', x0: p.x, y0: p.y, cam0: { ...cam }, d0: 0, tw0: view.tw, moved: false };
+  lastPaint = '';
+  camTarget = null;
+});
+cv.addEventListener('pointermove', (ev) => {
+  if (!pointers.has(ev.pointerId) || !gesture) return;
+  const p = rel(ev);
+  pointers.set(ev.pointerId, p);
+  if (gesture.kind === 'pinch' && pointers.size >= 2) {
+    const [a, b] = [...pointers.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    // つまんで拡大縮小、2本指を動かして移動
+    view.tw = gesture.tw0;
+    cam.x = gesture.cam0.x;
+    cam.y = gesture.cam0.y;
+    zoomBy(d / (gesture.d0 || 1), gesture.x0, gesture.y0);
+    panBy(mid.x - gesture.x0, mid.y - gesture.y0);
+    return;
+  }
+  const dx = p.x - gesture.x0;
+  const dy = p.y - gesture.y0;
+  if (gesture.kind === 'paint') {
+    if (!gesture.moved && Math.hypot(dx, dy) > 6) {
+      gesture.moved = true;
+      paintAt(gesture.x0, gesture.y0);
+    }
+    if (gesture.moved) paintAt(p.x, p.y);
+    return;
+  }
+  if (!gesture.moved && Math.hypot(dx, dy) > 12) {
+    gesture.moved = true;
+    gesture.kind = 'pan';
+    gesture.x0 = p.x;
+    gesture.y0 = p.y;
+    gesture.cam0 = { ...cam };
+    if (ui.pop) {
+      ui.pop = null;
+      renderOver();
+    }
+  }
+  if (gesture.kind === 'pan') {
+    cam.x = gesture.cam0.x;
+    cam.y = gesture.cam0.y;
+    panBy(p.x - gesture.x0, p.y - gesture.y0);
+  }
+});
+function panBy(dx: number, dy: number) {
+  // 画面のずれをマス目のずれに直す
+  const a = toGrid(view.w / 2 - dx, view.h / 2 - dy);
+  cam.x = a.x;
+  cam.y = a.y;
+  clampCam();
+}
+const endPointer = (ev: PointerEvent) => {
+  pointers.delete(ev.pointerId);
+  if (!gesture) return;
+  if (gesture.moved) suppressClickUntil = performance.now() + 350;
+  if (pointers.size === 0) gesture = null;
+  else if (gesture.kind === 'pinch') gesture = null;
+};
+cv.addEventListener('pointerup', endPointer);
+cv.addEventListener('pointercancel', endPointer);
+cv.addEventListener(
+  'wheel',
+  (ev) => {
+    ev.preventDefault();
+    const p = rel(ev);
+    if (ev.ctrlKey || Math.abs(ev.deltaY) > Math.abs(ev.deltaX)) zoomBy(ev.deltaY < 0 ? 1.12 : 1 / 1.12, p.x, p.y);
+    else panBy(-ev.deltaX, 0);
+  },
+  { passive: false },
+);
+// タップは click で受ける（iPhone の Safari でも確実に届くため）
+cv.addEventListener('click', (ev) => {
+  if (performance.now() < suppressClickUntil) return;
+  const p = rel(ev);
+  tapMap(p.x, p.y);
 });
 
-const sx = (x: number) => view.ox + (x - cam) * view.scale;
-function cellToScreen(side: Side, i: number) {
-  return { x: sx(cellX(side, i)), y: view.deckY };
-}
-function screenToCell(px: number, py: number): { side: Side; i: number } | null {
-  if (py < view.deckY - view.scale * 3 || py > view.deckY + view.scale * 1.5) return null;
-  const x = (px - view.ox) / view.scale + cam;
-  const side: Side = x < 0 ? -1 : 1;
-  const i = Math.round(Math.abs(x) - CELL0);
-  if (i < 0 || i >= g.cellCount) return null;
-  return { side, i };
-}
-
-/** 足場の高さ（マス） */
-const SCAFFOLD_H = 2.1;
-const WALL_COLORS = ['#a8905a', '#8a6a40', '#9aa0a6', '#6f7a86'];
-
-function draw(now: number) {
-  const { w, h, scale: u, deckY } = view;
-  ctx.clearRect(0, 0, w, h);
-  const sky = ctx.createLinearGradient(0, 0, 0, deckY);
-  sky.addColorStop(0, '#1a2f4a');
-  sky.addColorStop(1, '#3a5f80');
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, w, h);
-  const seaY = deckY + u * 0.45;
-  ctx.fillStyle = '#124566';
-  ctx.fillRect(0, seaY, w, h - seaY);
-  ctx.fillStyle = '#6fc3e8';
-  ctx.fillRect(0, seaY, w, 2);
-
-  // 足場と脚
-  const edge = deckEdge(g);
-  ctx.fillStyle = '#4a4a52';
-  for (let x = -edge + 0.5; x <= edge; x += 3.5) ctx.fillRect(sx(x) - u * 0.12, deckY, u * 0.24, h - deckY);
-  ctx.fillStyle = '#6a5a48';
-  ctx.fillRect(sx(-edge), deckY, edge * 2 * u, u * 0.35);
-  ctx.fillStyle = '#9a8468';
-  ctx.fillRect(sx(-edge), deckY, edge * 2 * u, Math.max(2, u * 0.1));
-
-  // 本部
-  const hqW = HQ_HALF * 2 * u;
-  ctx.fillStyle = '#2c4a3a';
-  ctx.fillRect(sx(-HQ_HALF), deckY - u * 2.6, hqW, u * 2.6);
-  ctx.strokeStyle = '#7fd08a';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(sx(-HQ_HALF), deckY - u * 2.6, hqW, u * 2.6);
-  ctx.fillStyle = '#f2eee4';
-  ctx.font = `${Math.max(10, u * 0.55)}px DotGothic16, monospace`;
-  ctx.textAlign = 'center';
-  ctx.fillText('本部', sx(0), deckY - u * 1.2);
-  bar(sx(-HQ_HALF), deckY - u * 2.85, hqW, g.hqHp / g.hqMax, '#7fd08a');
-
-  // マス（列ごとに 床・甲板・足場・上の段）
-  const upY = deckY - u * SCAFFOLD_H;
-  for (const s of SIDES) {
-    for (let i = 0; i < g.cellCount; i++) {
-      const cx = sx(cellX(s, i));
-      if (cx < -u * 2 || cx > w + u * 2) continue;
-      const c = col(g, s, i);
-      const selected = g.phase === 'build' && ui.pop && ui.pop.side === s && ui.pop.i === i;
-      if (g.phase === 'build') {
-        ctx.strokeStyle = selected ? '#e8a04a' : 'rgba(255,255,255,.12)';
-        ctx.lineWidth = selected ? 2 : 1;
-        ctx.strokeRect(cx - u * 0.48, deckY - u * 3, u * 0.96, u * 3);
-        if (!selected && c.scaffold) {
-          ctx.strokeStyle = 'rgba(255,255,255,.08)';
-          ctx.beginPath();
-          ctx.moveTo(cx - u * 0.48, upY);
-          ctx.lineTo(cx + u * 0.48, upY);
-          ctx.stroke();
-        }
-      }
-      if (c.floor) drawSpike(cx, deckY, u, c.floor.lv);
-      if (c.scaffold) {
-        ctx.fillStyle = '#5a5048';
-        ctx.fillRect(cx - u * 0.42, upY + u * 0.15, u * 0.08, deckY - upY - u * 0.15);
-        ctx.fillRect(cx + u * 0.34, upY + u * 0.15, u * 0.08, deckY - upY - u * 0.15);
-        ctx.fillStyle = '#7a6a58';
-        ctx.fillRect(cx - u * 0.48, upY, u * 0.96, u * 0.18);
-      }
-      if (c.ground?.kind === 'wall') drawWall(cx, deckY, u, c.ground);
-      if (c.ground?.kind === 'gun') drawGun(cx, deckY, u, s, c.ground.lv);
-      if (c.upper?.kind === 'gun') drawGun(cx, upY, u, s, c.upper.lv);
-      if (selected) {
-        // 選んだ列の兵器の射程
-        for (const [st, up] of [[c.ground, false], [c.upper, true]] as const) {
-          if (st?.kind !== 'gun') continue;
-          const r = up ? GUN_RANGE.upper : GUN_RANGE.ground;
-          const x1 = sx(cellX(s, i));
-          const x2 = sx(cellX(s, i) + s * r);
-          ctx.fillStyle = up ? 'rgba(127,208,138,.12)' : 'rgba(232,160,74,.12)';
-          ctx.fillRect(Math.min(x1, x2), up ? upY - u * 0.9 : deckY - u * 0.9, Math.abs(x2 - x1), u * 0.9);
-        }
-      }
-    }
-  }
-
-  // 兵士
-  const blink = Math.floor(now / 300) % 2 === 0;
-  const order: Record<string, number> = { '-1': 0, '1': 0 };
+function soldierNear(px: number, py: number) {
+  let best: Soldier | null = null;
+  let bd = view.tw * 0.6;
   for (const s of g.soldiers) {
     if (s.state === 'dead') continue;
-    const x = g.phase === 'raid' ? sx(s.x) : sx(s.side * (HQ_HALF + 0.5 + 0.5 * order[key(s.side)]++));
-    const base = g.phase === 'raid' && isUp(s) ? upY : deckY;
-    const sel = ui.sel === s.id;
-    if (s.state === 'dying') {
-      ctx.fillStyle = blink ? '#e2553f' : '#7a2a20';
-      ctx.fillRect(x - u * 0.35, deckY - u * 0.3, u * 0.7, u * 0.3);
-      continue;
+    const sp = toScreen(s.x, s.y, soldierLift(s));
+    const d = Math.hypot(sp.x - px, sp.y - view.tw * 0.25 - py);
+    if (d < bd) ((bd = d), (best = s));
+  }
+  return best;
+}
+
+function tapMap(px: number, py: number) {
+  const c = cellAt(px, py);
+  if (g.phase === 'raid') {
+    const s = g.soldiers.find((o) => o.id === ui.sel);
+    if (s && c) {
+      if (canStand(g, c.x, c.y) && s.state === 'ok') {
+        issue(g, { type: 'move', soldierId: s.id, x: c.x, y: c.y });
+        ui.sel = null;
+      } else say('そこには立てません');
+    } else {
+      const t = soldierNear(px, py);
+      if (t) ui.sel = t.id;
     }
-    ctx.fillStyle = s.gun ? '#9fd8d0' : '#4fd1c5';
-    ctx.fillRect(x - u * 0.18, base - u * 0.85, u * 0.36, u * 0.85);
-    ctx.strokeStyle = sel ? '#e8a04a' : '#c9fff8';
-    ctx.lineWidth = sel ? 3 : 1.5;
-    ctx.strokeRect(x - u * 0.18, base - u * 0.85, u * 0.36, u * 0.85);
+    renderUI();
+    return;
+  }
+  if (g.phase !== 'build') return;
+  const s = g.soldiers.find((o) => o.id === ui.sel);
+  if (s) {
+    if (c && setPost(g, s.id, c.x, c.y)) {
+      ui.sel = null;
+      save();
+    } else say(c && isHq(c.x, c.y) ? '本部の上には立てません' : c ? '壁の上には立てません（塔なら登れます）' : '拠点の上をタップしてください');
+    renderUI();
+    return;
+  }
+  if (!c) {
+    ui.pop = null;
+    say('拠点の上をタップしてください');
+    renderUI();
+    return;
+  }
+  const st = at(g, c.x, c.y);
+  const tapped = soldierNear(px, py);
+  if (!st && tapped && !ui.item) {
+    ui.sel = tapped.id;
+    renderUI();
+    return;
+  }
+  if (ui.item && !st) {
+    if (canPlace(g, c.x, c.y, ui.item)) {
+      place(g, c.x, c.y, ui.item);
+      ui.pop = null;
+      save();
+    } else if (isHq(c.x, c.y)) say('本部の上には置けません');
+    else if (g.money < ITEMS[ui.item].cost) say('お金が足りません');
+    else if (ui.item === 'wall') say('兵士の持ち場には土のうを置けません');
+  } else if (st) ui.pop = { x: c.x, y: c.y };
+  else {
+    ui.pop = null;
+    say('下で置く物を選ぶか、兵士をタップしてください');
+  }
+  renderUI();
+}
+
+/* ───────── 描画 ───────── */
+const WALL_TOP = ['#b8a070', '#a07a4a', '#b4b8bc', '#8a96a4'];
+const WALL_SIDE = ['#8a7448', '#6e5230', '#8a8e94', '#5e6a78'];
+const unit = () => view.tw / 38;
+
+function diamond(x: number, y: number, fill: string | null, stroke?: string) {
+  const a = toScreen(x, y);
+  const b = toScreen(x + 1, y);
+  const c = toScreen(x + 1, y + 1);
+  const d = toScreen(x, y + 1);
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(b.x, b.y);
+  ctx.lineTo(c.x, c.y);
+  ctx.lineTo(d.x, d.y);
+  ctx.closePath();
+  if (fill) {
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+}
+/** 直方体：(x,y) から w×d マス、高さ hz px */
+function box(x: number, y: number, w: number, d: number, hz: number, top: string, left: string, right: string) {
+  const a = toScreen(x, y);
+  const b = toScreen(x + w, y);
+  const c = toScreen(x + w, y + d);
+  const dd = toScreen(x, y + d);
+  ctx.fillStyle = left;
+  ctx.beginPath();
+  ctx.moveTo(dd.x, dd.y);
+  ctx.lineTo(c.x, c.y);
+  ctx.lineTo(c.x, c.y - hz);
+  ctx.lineTo(dd.x, dd.y - hz);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = right;
+  ctx.beginPath();
+  ctx.moveTo(c.x, c.y);
+  ctx.lineTo(b.x, b.y);
+  ctx.lineTo(b.x, b.y - hz);
+  ctx.lineTo(c.x, c.y - hz);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = top;
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y - hz);
+  ctx.lineTo(b.x, b.y - hz);
+  ctx.lineTo(c.x, c.y - hz);
+  ctx.lineTo(dd.x, dd.y - hz);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,.25)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+function bar(cx: number, cy: number, w: number, r: number, color: string) {
+  ctx.fillStyle = '#2a3b48';
+  ctx.fillRect(cx - w / 2, cy, w, 3);
+  ctx.fillStyle = color;
+  ctx.fillRect(cx - w / 2, cy, w * Math.max(0, Math.min(1, r)), 3);
+}
+const towerH = () => 30 * unit();
+function soldierLift(s: Soldier) {
+  if (g.phase === 'raid') return onTower(g, s) ? towerH() : 0;
+  return at(g, s.post.x, s.post.y)?.kind === 'tower' ? towerH() : 0;
+}
+function person(x: number, y: number, lift: number, color: string, edge: string, k = 1, thick = 1) {
+  const u = unit();
+  const p = toScreen(x, y, lift);
+  ctx.fillStyle = 'rgba(0,0,0,.3)';
+  ctx.beginPath();
+  ctx.ellipse(p.x, p.y, 5 * u * k, 2.5 * u * k, 0, 0, 7);
+  ctx.fill();
+  ctx.fillStyle = color;
+  ctx.fillRect(p.x - 3.5 * u * k, p.y - 14 * u * k, 7 * u * k, 14 * u * k);
+  ctx.strokeStyle = edge;
+  ctx.lineWidth = thick;
+  ctx.strokeRect(p.x - 3.5 * u * k, p.y - 14 * u * k, 7 * u * k, 14 * u * k);
+  return p;
+}
+
+function drawStruct(x: number, y: number, st: Struct) {
+  const u = unit();
+  if (st.kind === 'wall') {
+    if (st.hp <= 0) {
+      box(x + 0.15, y + 0.15, 0.7, 0.7, 3 * u, '#6a5a40', '#4a3a28', '#5a4a30');
+      return;
+    }
+    const low = st.hp < maxHpOf(st) * 0.3;
+    const hz = (8 + 2 * st.lv) * u;
+    box(x + 0.06, y + 0.06, 0.88, 0.88, hz, low ? '#b07050' : WALL_TOP[st.lv - 1], low ? '#7a4030' : WALL_SIDE[st.lv - 1], low ? '#94583c' : WALL_SIDE[st.lv - 1]);
+    if (st.hp < maxHpOf(st)) {
+      const p = toScreen(x + 0.5, y + 0.5, hz + 6 * u);
+      bar(p.x, p.y, 14 * u, st.hp / maxHpOf(st), low ? '#e2553f' : '#e8a04a');
+    }
+  } else if (st.kind === 'spike') {
+    const p = toScreen(x + 0.5, y + 0.5);
+    ctx.fillStyle = '#c9ced6';
+    for (let k = -1; k <= 1; k++) {
+      ctx.beginPath();
+      ctx.moveTo(p.x + (k * 8 - 4) * u, p.y + 3 * u);
+      ctx.lineTo(p.x + k * 8 * u, p.y - (5 + st.lv) * u);
+      ctx.lineTo(p.x + (k * 8 + 4) * u, p.y + 3 * u);
+      ctx.fill();
+    }
+  } else {
+    const broken = st.hp <= 0;
+    box(x + 0.12, y + 0.12, 0.76, 0.76, broken ? 8 * u : towerH(), broken ? '#4a4a4a' : '#6a7a88', '#3c4a56', '#4c5a66');
+    if (!broken) {
+      const p = toScreen(x + 0.5, y + 0.5, towerH());
+      ctx.fillStyle = '#9fb0bf';
+      ctx.fillRect(p.x - 2 * u, p.y - 6 * u, 16 * u, 4 * u);
+      ctx.fillStyle = '#e8a04a';
+      ctx.font = `${Math.max(9, 10 * u)}px DotGothic16, monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillText(String(st.lv), p.x, p.y + 12 * u);
+      if (st.hp < maxHpOf(st)) bar(p.x, p.y - 12 * u, 16 * u, st.hp / maxHpOf(st), '#e8a04a');
+    }
+  }
+}
+
+let waveT = 0;
+function draw(now: number) {
+  const { w, h } = view;
+  if (!w) return;
+  const u = unit();
+  // 海
+  ctx.fillStyle = '#103e5c';
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = 'rgba(111,195,232,.3)';
+  ctx.lineWidth = 1.5;
+  for (let i = 0; i < 46; i++) {
+    const x = ((i * 97 + waveT * 6) % (w + 60)) - 30;
+    const y = (i * 53) % h;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + 14, y - 3);
+    ctx.lineTo(x + 28, y);
+    ctx.stroke();
+  }
+  // 拠点の縁と脚
+  for (let i = 0; i < W; i++) {
+    for (const [x, y] of [
+      [i, W - 1],
+      [W - 1, i],
+    ]) {
+      const p = toScreen(x + 1, y + 1);
+      ctx.fillStyle = '#4a4a52';
+      ctx.fillRect(p.x - 2, p.y, 4, 22 * u);
+    }
+  }
+  const e1 = toScreen(0, W);
+  const e2 = toScreen(W, W);
+  const e3 = toScreen(W, 0);
+  ctx.fillStyle = '#5a4a3a';
+  ctx.beginPath();
+  ctx.moveTo(e1.x, e1.y);
+  ctx.lineTo(e2.x, e2.y);
+  ctx.lineTo(e2.x, e2.y + 7 * u);
+  ctx.lineTo(e1.x, e1.y + 7 * u);
+  ctx.fill();
+  ctx.fillStyle = '#4a3a2a';
+  ctx.beginPath();
+  ctx.moveTo(e2.x, e2.y);
+  ctx.lineTo(e3.x, e3.y);
+  ctx.lineTo(e3.x, e3.y + 7 * u);
+  ctx.lineTo(e2.x, e2.y + 7 * u);
+  ctx.fill();
+  // 床
+  const build = g.phase === 'build';
+  for (let y = 0; y < W; y++)
+    for (let x = 0; x < W; x++) diamond(x, y, (x + y) % 2 ? '#7a6a56' : '#76664f', build ? 'rgba(255,255,255,.12)' : 'rgba(0,0,0,.1)');
+
+  // 方角の文字
+  ctx.fillStyle = 'rgba(255,255,255,.6)';
+  ctx.font = `${Math.max(11, 12 * u)}px DotGothic16, monospace`;
+  ctx.textAlign = 'center';
+  const lab = [
+    [W / 2, -1.2],
+    [W + 1.2, W / 2],
+    [W / 2, W + 1.2],
+    [-1.2, W / 2],
+  ];
+  lab.forEach(([x, y], i) => {
+    const p = toScreen(x, y);
+    ctx.fillText(DIR_NAMES[i], p.x, p.y);
+  });
+
+  // 選んだ兵士の持ち場、選んだ塔の射程
+  const sel = g.soldiers.find((s) => s.id === ui.sel);
+  if (sel) diamond(sel.post.x, sel.post.y, 'rgba(232,160,74,.45)', '#e8a04a');
+  if (build) {
+    for (const s of g.soldiers) if (s.state !== 'dead' && s !== sel) diamond(s.post.x, s.post.y, 'rgba(79,209,197,.18)');
+    if (ui.pop) {
+      const st = at(g, ui.pop.x, ui.pop.y);
+      diamond(ui.pop.x, ui.pop.y, 'rgba(232,160,74,.4)', '#e8a04a');
+      if (st?.kind === 'tower') {
+        const r = towerRange(st.lv);
+        for (let y = 0; y < W; y++)
+          for (let x = 0; x < W; x++) if (Math.hypot(x - ui.pop.x, y - ui.pop.y) <= r) diamond(x, y, 'rgba(232,160,74,.12)');
+      }
+    }
   }
 
-  // 敵
+  // 奥から順に描く
+  type It = { d: number; f: () => void };
+  const items: It[] = [];
+  for (let y = 0; y < W; y++)
+    for (let x = 0; x < W; x++) {
+      const st = at(g, x, y);
+      if (st) items.push({ d: x + y + (st.kind === 'spike' ? -0.5 : 0), f: () => drawStruct(x, y, st) });
+    }
+  items.push({
+    d: HQ.x + HQ.y + HQ.size,
+    f: () => {
+      box(HQ.x + 0.05, HQ.y + 0.05, HQ.size - 0.1, HQ.size - 0.1, 44 * u, '#3c6a4e', '#24402e', '#2c4a3a');
+      const p = toScreen(HQ.x + HQ.size / 2, HQ.y + HQ.size / 2, 44 * u);
+      ctx.fillStyle = '#f2eee4';
+      ctx.font = `${Math.max(10, 12 * u)}px DotGothic16, monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillText('本部', p.x, p.y + 4 * u);
+      bar(p.x, p.y - 22 * u, 34 * u, g.hqHp / g.hqMax, '#7fd08a');
+    },
+  });
+  const blink = Math.floor(now / 300) % 2 === 0;
+  for (const s of g.soldiers) {
+    if (s.state === 'dead') continue;
+    const x = g.phase === 'raid' ? s.x : s.post.x + 0.5;
+    const y = g.phase === 'raid' ? s.y : s.post.y + 0.5;
+    items.push({
+      d: x + y - 1 + (soldierLift(s) ? 0.2 : 0.1),
+      f: () => {
+        if (s.state === 'dying') {
+          const p = toScreen(x, y);
+          ctx.fillStyle = blink ? '#e2553f' : '#7a2a20';
+          ctx.fillRect(p.x - 7 * u, p.y - 4 * u, 14 * u, 5 * u);
+          return;
+        }
+        const isSel = s.id === ui.sel;
+        const p = person(x, y, soldierLift(s), soldierLift(s) ? '#9fd8d0' : '#4fd1c5', isSel ? '#e8a04a' : '#c9fff8', 1, isSel ? 3 : 1);
+        if (s.hp < soldierMaxHp(s)) bar(p.x, p.y - 19 * u, 14 * u, s.hp / soldierMaxHp(s), '#7fd08a');
+      },
+    });
+  }
   const raid = g.raid;
   if (raid) {
     for (const e of raid.enemies) {
-      const x = sx(e.x);
-      const k = e.captain ? 1.35 : 1;
-      const base = e.onDeck ? deckY : seaY - u * 0.1;
-      if (!e.onDeck) {
-        ctx.fillStyle = '#c9c2b0';
-        ctx.fillRect(x - u * 0.6, seaY - u * 0.15, u * 1.2, u * 0.25);
-      }
-      const bw = u * (e.kind === 'sniper' ? 0.28 : 0.36) * k;
-      ctx.fillStyle = e.captain ? '#e8d070' : e.kind === 'sniper' ? '#8a9a5a' : '#c6d07a';
-      ctx.fillRect(x - bw / 2, base - u * 0.85 * k, bw, u * 0.85 * k);
-      if (e.kind === 'shield') {
-        // 盾（本部の方に向けて持つ）
-        ctx.fillStyle = '#8a929c';
-        ctx.fillRect(x - e.side * u * 0.28 - u * 0.07, base - u * 0.8, u * 0.14, u * 0.7);
-      }
-      if (e.kind === 'sniper') {
-        ctx.fillStyle = '#2a2a2a';
-        ctx.fillRect(e.side > 0 ? x - u * 0.75 : x, base - u * 0.62, u * 0.75, u * 0.07);
-      }
-      if (e.hp < e.maxHp) bar(x - u * 0.3, base - u * 1.05 * k, u * 0.6, e.hp / e.maxHp, '#e2553f');
+      items.push({
+        d: e.x + e.y - 1 + 0.15,
+        f: () => {
+          if (!e.landed) {
+            const p = toScreen(e.x, e.y);
+            ctx.fillStyle = '#c9c2b0';
+            ctx.beginPath();
+            ctx.ellipse(p.x, p.y, 15 * u, 7 * u, e.dir % 2 ? 0.46 : -0.46, 0, 7);
+            ctx.fill();
+            ctx.strokeStyle = '#5a5040';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+          }
+          const k = e.captain ? 1.4 : e.kind === 'sniper' ? 0.85 : 1;
+          const color = e.captain ? '#e8d070' : e.kind === 'sniper' ? '#8a9a5a' : '#c6d07a';
+          const p = person(e.x, e.y, e.landed ? 0 : 3 * u, color, '#4a5020', k);
+          if (e.kind === 'shield') {
+            ctx.fillStyle = '#8a929c';
+            ctx.fillRect(p.x - 7 * u, p.y - 13 * u, 4 * u, 11 * u);
+          }
+          if (e.kind === 'sniper') {
+            ctx.fillStyle = '#2a2a2a';
+            ctx.fillRect(p.x - 12 * u, p.y - 10 * u, 12 * u, 2 * u);
+          }
+          if (e.hp < e.maxHp) bar(p.x, p.y - 18 * u * k, 14 * u, e.hp / e.maxHp, '#e2553f');
+        },
+      });
     }
+  }
+  items.sort((a, b) => a.d - b.d);
+  for (const it of items) it.f();
+
+  if (raid) {
     ctx.lineWidth = 1.5;
     for (const sh of raid.shots) {
+      const a = toScreen(sh.x1, sh.y1, sh.tower ? towerH() + 8 * u : 8 * u);
+      const b = toScreen(sh.x2, sh.y2, 8 * u);
       ctx.strokeStyle = sh.enemy ? '#ff8a6a' : '#ffe08a';
-      const yUp = upY - u * 0.5;
-      const yLow = deckY - u * 0.55;
-      const y1 = sh.enemy ? yLow : sh.up ? yUp : yLow;
-      const y2 = sh.enemy ? (sh.up ? yUp : yLow) : yLow;
       ctx.beginPath();
-      ctx.moveTo(sx(sh.x1), y1);
-      ctx.lineTo(sx(sh.x2), y2);
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
       ctx.stroke();
     }
   }
-
-  // 全体の小さな地図（どこを見ているか、敵がどちらにいるか）
-  const mmW = Math.min(260, w * 0.36);
-  const mmX = (w - mmW) / 2;
-  const mmY = h - 12;
-  const half = worldHalf();
-  const mx = (x: number) => mmX + ((x + half) / (2 * half)) * mmW;
-  ctx.fillStyle = 'rgba(10,24,36,.85)';
-  ctx.fillRect(mmX - 4, mmY - 6, mmW + 8, 14);
-  ctx.fillStyle = '#8a7a68';
-  ctx.fillRect(mx(-edge), mmY - 1, mx(edge) - mx(-edge), 3);
-  ctx.fillStyle = '#7fd08a';
-  ctx.fillRect(mx(-HQ_HALF), mmY - 4, mx(HQ_HALF) - mx(-HQ_HALF), 6);
-  if (raid) {
-    ctx.fillStyle = '#e2553f';
-    for (const e of raid.enemies) ctx.fillRect(mx(e.x) - 1, mmY - 4, 2, 4);
-  }
-  const vh = view.w / 2 / u;
-  ctx.strokeStyle = '#e8a04a';
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(mx(cam - vh), mmY - 6, mx(cam + vh) - mx(cam - vh), 14);
-}
-
-function drawWall(cx: number, deckY: number, u: number, st: { lv: number; hp: number }) {
-  const mh = (0.9 + 0.25 * st.lv) * u;
-  if (st.hp <= 0) {
-    ctx.fillStyle = '#5a4a40';
-    ctx.fillRect(cx - u * 0.35, deckY - u * 0.3, u * 0.7, u * 0.3);
-    return;
-  }
-  ctx.fillStyle = WALL_COLORS[st.lv - 1];
-  ctx.fillRect(cx - u * 0.3, deckY - mh, u * 0.6, mh);
-  ctx.strokeStyle = 'rgba(0,0,0,.35)';
-  ctx.lineWidth = 1;
-  for (let y = deckY - mh + u * 0.3; y < deckY; y += u * 0.3) {
-    ctx.beginPath();
-    ctx.moveTo(cx - u * 0.3, y);
-    ctx.lineTo(cx + u * 0.3, y);
-    ctx.stroke();
-  }
-  const max = WALL_MAX[st.lv - 1];
-  if (st.hp < max) bar(cx - u * 0.4, deckY - mh - u * 0.25, u * 0.8, st.hp / max, st.hp < max * 0.3 ? '#e2553f' : '#e8a04a');
-}
-function drawSpike(cx: number, deckY: number, u: number, lv: number) {
-  ctx.fillStyle = '#c9ced6';
-  const n = 2 + lv;
-  for (let k = 0; k < n; k++) {
-    const x0 = cx - u * 0.45 + (k * u * 0.9) / n;
-    ctx.beginPath();
-    ctx.moveTo(x0, deckY);
-    ctx.lineTo(x0 + (u * 0.45) / n, deckY - u * 0.35);
-    ctx.lineTo(x0 + (u * 0.9) / n, deckY);
-    ctx.fill();
-  }
-}
-function drawGun(cx: number, baseY: number, u: number, s: Side, lv: number) {
-  ctx.fillStyle = '#3c4a56';
-  ctx.fillRect(cx - u * 0.35, baseY - u * 0.7, u * 0.7, u * 0.7);
-  ctx.fillStyle = '#9fb0bf';
-  ctx.fillRect(s > 0 ? cx : cx - u * 0.75, baseY - u * 0.55, u * 0.75, u * 0.14);
-  ctx.fillStyle = '#e8a04a';
-  ctx.font = `${Math.max(9, u * 0.4)}px DotGothic16, monospace`;
-  ctx.textAlign = 'center';
-  ctx.fillText(String(lv), cx, baseY - u * 0.15);
-}
-
-function bar(x: number, y: number, w: number, r: number, color: string) {
-  ctx.fillStyle = '#2a3b48';
-  ctx.fillRect(x, y, w, 4);
-  ctx.fillStyle = color;
-  ctx.fillRect(x, y, w * Math.max(0, Math.min(1, r)), 4);
 }
 
 /* ───────── ループ ───────── */
@@ -761,6 +934,7 @@ let uiTimer = 0;
 function loop(now: number) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
+  waveT += dt;
   if (g.phase === 'raid' && !ui.paused) {
     let left = dt * ui.speed;
     while (left > 0 && g.phase === 'raid') {
@@ -768,20 +942,20 @@ function loop(now: number) {
       step(g, d);
       left -= d;
     }
-    // 届いた兵器の指示に合わせてボタンの見た目を戻す
-    if (g.raid) for (const s of SIDES) if (pendingGuns[key(s)] === g.raid.gunsOn[key(s)]) delete pendingGuns[key(s)];
+    if (g.raid) {
+      if (pending.fallback === g.raid.fallback) delete pending.fallback;
+      if (pending.guns === g.raid.gunsOn) delete pending.guns;
+    }
     uiTimer += dt;
     if (uiTimer > 0.25 || (g.phase as string) !== 'raid') {
       uiTimer = 0;
       renderUI();
     }
-  }
-  if (camTarget !== null) {
-    const tgt = camTarget;
-    const before = cam;
-    setCam(cam + (tgt - cam) * Math.min(1, dt * 8));
-    // まだ着いておらず、端で止まってもいなければ続ける
-    if (Math.abs(tgt - cam) > 0.05 && Math.abs(cam - before) > 0.0005) camTarget = tgt;
+  } else if (hint && now - hint.at > 2500 && now - hint.at < 2700) renderOver();
+  if (camTarget) {
+    cam.x += (camTarget.x - cam.x) * Math.min(1, dt * 6);
+    cam.y += (camTarget.y - cam.y) * Math.min(1, dt * 6);
+    if (Math.hypot(camTarget.x - cam.x, camTarget.y - cam.y) < 0.02) camTarget = null;
   }
   draw(now);
   requestAnimationFrame(loop);
@@ -789,17 +963,14 @@ function loop(now: number) {
 
 // 画面の確認用（スクショを撮るときにマスの位置を知るため）
 (window as unknown as { __td: unknown }).__td = {
-  cellToScreen,
-  lookAt,
+  toScreen,
   renderUI,
-  get cam() {
-    return cam;
-  },
-  get scale() {
-    return view.scale;
-  },
+  lookAt,
   get g() {
     return g;
+  },
+  get tw() {
+    return view.tw;
   },
 };
 
@@ -809,10 +980,9 @@ async function boot() {
   } catch {
     /* フォントが読めなくても続ける */
   }
+  // 操作欄ができてから戦場の大きさを測る
   renderUI();
   resize();
-  // 下の操作欄の高さが変わる（建築と襲撃で違う）たびに、戦場の大きさを測り直す
-  new ResizeObserver(() => resize()).observe(field);
   requestAnimationFrame(loop);
 }
 boot();

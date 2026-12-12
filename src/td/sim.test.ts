@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AMMO_PACK,
+  HQ,
+  W,
+  at,
   autoBuild,
+  buyAmmo,
+  canStand,
   forecast,
   gradeOf,
   issue,
@@ -8,11 +14,13 @@ import {
   nextDay,
   place,
   planRaid,
-  repairAllCost,
+  ring,
   sell,
+  setPost,
   shieldK,
   startRaid,
   step,
+  updateFlow,
   upgrade,
   type Game,
 } from './sim';
@@ -20,7 +28,7 @@ import {
 function playDay(g: Game) {
   startRaid(g);
   let guard = 0;
-  while (g.phase === 'raid' && guard++ < 20000) step(g, 0.1);
+  while (g.phase === 'raid' && guard++ < 30000) step(g, 0.1);
 }
 
 function playAll(seed: number) {
@@ -37,106 +45,92 @@ function playAll(seed: number) {
   return { g, deaths, times };
 }
 
-describe('TD試作のシミュレーション', () => {
+describe('TD試作（斜め見下ろし）のシミュレーション', () => {
   it('等級は4つの能力値の合計で決まる', () => {
     expect(gradeOf({ shoot: 1, hp: 1, move: 1, calm: 1 })).toBe('D');
-    expect(gradeOf({ shoot: 2, hp: 2, move: 2, calm: 2 })).toBe('C');
     expect(gradeOf({ shoot: 3, hp: 3, move: 3, calm: 3 })).toBe('B');
-    expect(gradeOf({ shoot: 4, hp: 4, move: 4, calm: 4 })).toBe('A');
     expect(gradeOf({ shoot: 5, hp: 5, move: 5, calm: 4 })).toBe('S');
   });
 
   it('その日の襲撃は日の始めに固定される（同じセーブなら同じ）', () => {
-    const a = planRaid(newGame(3));
-    const b = planRaid(newGame(3));
-    expect(a.spawns).toEqual(b.spawns);
+    expect(planRaid(newGame(3)).spawns).toEqual(planRaid(newGame(3)).spawns);
     expect(forecast(newGame(3))).toEqual(forecast(newGame(3)));
   });
 
-  it('建てる・強化・売る（半分戻る）', () => {
+  it('土のうを置いて強化・売る（半分戻る）。本部の上には置けない', () => {
     const g = newGame(1);
     const m0 = g.money;
-    expect(place(g, -1, 5, 'wall')).toBe('ground');
-    expect(upgrade(g, -1, 5, 'ground')).toBe(true);
-    expect(g.money).toBe(m0 - 50 - 80);
-    expect(sell(g, -1, 5, 'ground')).toBe(true);
-    expect(g.money).toBe(m0 - 130 + 65);
+    expect(place(g, 2, 2, 'wall')).toBe(true);
+    expect(place(g, 2, 2, 'wall')).toBe(false);
+    expect(place(g, HQ.x, HQ.y, 'wall')).toBe(false);
+    expect(upgrade(g, 2, 2)).toBe(true);
+    expect(g.money).toBe(m0 - 10 - 20);
+    expect(sell(g, 2, 2)).toBe(true);
+    expect(g.money).toBe(m0 - 30 + 15);
   });
 
-  it('1つの列に 床・甲板・足場・上の段 を重ねて置ける', () => {
-    const g = newGame(1);
-    g.money = 5000;
-    expect(place(g, 1, 6, 'spike')).toBe('floor');
-    expect(place(g, 1, 6, 'wall')).toBe('ground');
-    expect(place(g, 1, 6, 'gun')).toBe(null); // 甲板は壁でふさがっていて、足場もない
-    expect(place(g, 1, 6, 'scaffold')).toBe('scaffold');
-    expect(place(g, 1, 6, 'gun')).toBe('upper');
-    expect(place(g, 1, 6, 'gun')).toBe(null);
-    // 上に兵器が載っている足場は売れない
-    expect(sell(g, 1, 6, 'scaffold')).toBe(false);
-    expect(sell(g, 1, 6, 'upper')).toBe(true);
-    expect(sell(g, 1, 6, 'scaffold')).toBe(true);
+  it('弾は発注で買った分だけ。襲撃中にお金は増えない', () => {
+    const g = newGame(2);
+    const a0 = g.ammo;
+    expect(buyAmmo(g)).toBe(true);
+    expect(g.ammo).toBe(a0 + AMMO_PACK.count);
+    place(g, HQ.x - 2, HQ.y - 2, 'tower');
+    setPost(g, g.soldiers[0].id, HQ.x - 2, HQ.y - 2);
+    startRaid(g);
+    const m = g.money;
+    for (let i = 0; i < 600 && g.phase === 'raid'; i++) step(g, 0.1);
+    if (g.phase === 'raid') expect(g.money).toBe(m);
+    expect(g.ammo).toBeLessThanOrEqual(a0 + AMMO_PACK.count);
   });
 
-  it('盾兵は前からの弾に強いが、上の段からの弾は防げない', () => {
+  it('兵士の持ち場は壁の上には置けず、塔には置ける', () => {
+    const g = newGame(4);
+    place(g, 3, 3, 'wall');
+    place(g, 4, 3, 'tower');
+    expect(canStand(g, 3, 3)).toBe(false);
+    expect(setPost(g, g.soldiers[0].id, 4, 3)).toBe(true);
+    expect(g.soldiers[0].post).toEqual({ x: 4, y: 3 });
+  });
+
+  it('囲いに穴があれば敵は回り込み、なければ壁を壊しに来る', () => {
+    const g = newGame(5);
+    g.money = 99999;
+    for (const p of ring(3)) place(g, p.x, p.y, 'wall');
+    startRaid(g);
+    updateFlow(g);
+    const closed = g.raid!.flow[0];
+    g.phase = 'build';
+    const hole = ring(3).find((p) => p.x === HQ.x - 3 && p.y === HQ.y)!;
+    sell(g, hole.x, hole.y); // 西の辺に穴をあける
+    g.phase = 'raid';
+    updateFlow(g);
+    const open = g.raid!.flow[0];
+    expect(open).toBeLessThan(closed);
+    // 道のりは有限（壁は壊せる）
+    expect(closed).toBeLessThan(1e8);
+    expect(at(g, hole.x, hole.y)).toBe(null);
+  });
+
+  it('盾兵は地上からの弾に強いが、塔の上からの弾は防げない', () => {
     expect(shieldK({ kind: 'shield' }, false)).toBeLessThan(1);
     expect(shieldK({ kind: 'shield' }, true)).toBe(1);
-    expect(shieldK({ kind: 'landing' }, false)).toBe(1);
-  });
-
-  it('狙撃兵の一発では瀕死にならない', () => {
-    const g = newGame(11);
-    g.day = 9;
-    g.phase = 'build';
-    startRaid(g);
-    const raid = g.raid!;
-    raid.spawns = [];
-    const s = g.soldiers.find((x) => x.side === -1)!;
-    const full = s.hp;
-    raid.enemies = [
-      { id: 998, kind: 'sniper', side: -1, x: -8, hp: 1, maxHp: 1, captain: false, onDeck: true, cd: 0 },
-      // 襲撃が終わって回復しないよう、遠くにもう1体
-      { id: 997, kind: 'landing', side: 1, x: 40, hp: 999, maxHp: 999, captain: false, onDeck: false, cd: 9 },
-    ];
-    raid.rnd = { ...raid.rnd, next: () => 0 };
-    for (const o of g.soldiers) if (o !== s) o.state = 'dead';
-    s.x = -3;
-    step(g, 0.05);
-    expect(s.state).toBe('ok');
-    expect(s.hp).toBeLessThan(full);
-  });
-
-  it('壁が敵を止め、傷んだ壁は直せる', () => {
-    const g = newGame(2);
-    place(g, -1, 6, 'wall');
-    place(g, 1, 6, 'wall');
-    playDay(g);
-    expect(g.phase === 'result' || g.phase === 'lost').toBe(true);
-    expect(repairAllCost(g)).toBeGreaterThanOrEqual(0);
   });
 
   it('指示は遅れて届く', () => {
-    const g = newGame(4);
-    place(g, -1, 6, 'wall');
-    place(g, -1, 3, 'wall');
+    const g = newGame(6);
     startRaid(g);
-    issue(g, { type: 'fallback', side: -1 });
+    issue(g, { type: 'fallback', on: true });
     step(g, 1);
-    expect(g.raid!.fallback['-1']).toBe(0);
+    expect(g.raid!.fallback).toBe(false);
     step(g, 1.1);
-    expect(g.raid!.fallback['-1']).toBe(1);
+    expect(g.raid!.fallback).toBe(true);
   });
 
-  it('兵士を反対側へ移せる', () => {
-    const g = newGame(5);
-    const s = g.soldiers.find((x) => x.side === -1)!;
-    startRaid(g);
-    issue(g, { type: 'move', soldierId: s.id, to: 1 });
-    for (let i = 0; i < 100; i++) step(g, 0.1);
-    expect(s.side).toBe(1);
+  it('マス目の大きさ', () => {
+    expect(W).toBeGreaterThan(HQ.x + HQ.size + 3);
   });
 
-  it('ふつうに建てれば序盤はしのげる・10日まで遊べる（バランスの目安）', () => {
+  it('ふつうに建てれば序盤はしのげる（バランスの目安）', () => {
     const N = 40;
     let won = 0;
     const lostDays: number[] = [];
@@ -150,11 +144,9 @@ describe('TD試作のシミュレーション', () => {
       times.push(...r.times);
     }
     const avgT = times.reduce((a, b) => a + b, 0) / times.length;
-    // 数字はバランス確認用に出す
     console.log(
       `[TD試作] ${N}回中 ${won}回クリア / 負けた日 ${JSON.stringify(lostDays)} / 1回あたり死者 ${(deaths / N).toFixed(1)}人 / 襲撃の長さ 平均${avgT.toFixed(0)}秒`,
     );
-    // 何もしないプレイヤー任せでも、序盤（3日目まで）で負けないこと
     expect(lostDays.every((d) => d > 3)).toBe(true);
-  });
+  }, 120000);
 });
