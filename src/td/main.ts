@@ -74,7 +74,7 @@ function save() {
 
 let g = load();
 const ui = {
-  item: 'wall' as StructKind | null,
+  item: null as StructKind | null,
   sel: null as number | null,
   pop: null as { x: number; y: number } | null,
   log: false,
@@ -173,7 +173,7 @@ function renderCtrl() {
     <div class="col" style="flex:2">
       <div class="row">${it('wall')}${it('spike')}${it('tower')}</div>
       ${squad()}
-      <div class="note">${ui.sel ? selectedInfo() + ' → 持ち場にするマスをタップ' : ui.item === 'wall' ? '土のうは指でなぞると続けて置ける' : '兵士をタップ → マスをタップで持ち場を決める'}</div>
+      <div class="note">${ui.sel ? selectedInfo() + ' → 持ち場にするマスをタップ' : ui.item === 'wall' ? 'タップで1つ置く。押したまま少し待ってから動かすと続けて置ける' : ui.item ? 'マスをタップで置く。もう一度ボタンを押すと選ぶのをやめる' : '置く物を選ぶ／兵士をタップ → マスで持ち場を決める'}</div>
     </div>
     <div class="col" style="flex:1;border-left:2px solid var(--line)">
       <div class="row">
@@ -316,7 +316,7 @@ app.addEventListener('click', (ev) => {
       break;
     case 'next':
       nextDay(g);
-      ui.item = 'wall';
+      ui.item = null;
       save();
       break;
     case 'reset': {
@@ -446,9 +446,25 @@ new ResizeObserver(() => resize()).observe(field);
 
 /* ───────── 地図の操作（タップ・なぞる・動かす・つまむ） ───────── */
 const pointers = new Map<number, { x: number; y: number }>();
-let gesture: { kind: 'pan' | 'paint' | 'pinch' | 'none'; x0: number; y0: number; cam0: { x: number; y: number }; d0: number; tw0: number; moved: boolean } | null = null;
+/**
+ * 1本指：すぐ動かせば画面を動かす。押したまま少し待ってから動かすと、土のうをなぞって置く（土のうを選んでいるときだけ）
+ * 2本指：拡大・縮小と移動。2本目の指が来たら、その操作で置いた土のうは取り消す
+ */
+type Gesture = {
+  kind: 'pan' | 'paint' | 'pinch' | 'none';
+  x0: number;
+  y0: number;
+  cam0: { x: number; y: number };
+  d0: number;
+  tw0: number;
+  moved: boolean;
+  placed: { x: number; y: number }[];
+  hold: number;
+};
+let gesture: Gesture | null = null;
 let suppressClickUntil = 0;
 let lastPaint = '';
+const HOLD_MS = 280;
 
 const rel = (ev: PointerEvent | MouseEvent) => {
   const r = cv.getBoundingClientRect();
@@ -463,35 +479,63 @@ const cellAt = (px: number, py: number) => {
 
 function paintAt(px: number, py: number) {
   const c = cellAt(px, py);
-  if (!c) return;
+  if (!c || !gesture) return;
   const k = `${c.x},${c.y}`;
   if (k === lastPaint) return;
   lastPaint = k;
   if (place(g, c.x, c.y, 'wall')) {
+    gesture.placed.push(c);
     save();
     renderCtrl();
     renderTop();
   }
 }
+/** なぞって置いた土のうを取り消す（払ったお金は全部戻す） */
+function undoPaint(gs: Gesture) {
+  for (const c of gs.placed) {
+    const st = at(g, c.x, c.y);
+    if (st && st.kind === 'wall' && st.lv === 1) {
+      g.grid[c.y * W + c.x] = null;
+      g.money += ITEMS.wall.cost;
+    }
+  }
+  gs.placed = [];
+  save();
+  renderUI();
+}
 
 cv.addEventListener('pointerdown', (ev) => {
   const p = rel(ev);
   pointers.set(ev.pointerId, p);
-  if (pointers.size === 2) {
+  camTarget = null;
+  if (pointers.size >= 2) {
+    if (gesture) {
+      clearTimeout(gesture.hold);
+      if (gesture.placed.length) undoPaint(gesture);
+    }
     const [a, b] = [...pointers.values()];
-    gesture = { kind: 'pinch', x0: (a.x + b.x) / 2, y0: (a.y + b.y) / 2, cam0: { ...cam }, d0: Math.hypot(a.x - b.x, a.y - b.y), tw0: view.tw, moved: true };
+    gesture = { kind: 'pinch', x0: (a.x + b.x) / 2, y0: (a.y + b.y) / 2, cam0: { ...cam }, d0: Math.hypot(a.x - b.x, a.y - b.y), tw0: view.tw, moved: true, placed: [], hold: 0 };
     return;
   }
-  const painting = g.phase === 'build' && ui.item === 'wall' && !ui.sel;
-  gesture = { kind: painting ? 'paint' : 'none', x0: p.x, y0: p.y, cam0: { ...cam }, d0: 0, tw0: view.tw, moved: false };
+  const gs: Gesture = { kind: 'none', x0: p.x, y0: p.y, cam0: { ...cam }, d0: 0, tw0: view.tw, moved: false, placed: [], hold: 0 };
   lastPaint = '';
-  camTarget = null;
+  if (g.phase === 'build' && ui.item === 'wall' && !ui.sel) {
+    gs.hold = window.setTimeout(() => {
+      if (gesture !== gs || gs.kind !== 'none' || gs.moved) return;
+      gs.kind = 'paint';
+      say('そのまま指を動かすと土のうを続けて置けます');
+      paintAt(gs.x0, gs.y0);
+      renderOver();
+    }, HOLD_MS);
+  }
+  gesture = gs;
 });
 cv.addEventListener('pointermove', (ev) => {
   if (!pointers.has(ev.pointerId) || !gesture) return;
   const p = rel(ev);
   pointers.set(ev.pointerId, p);
-  if (gesture.kind === 'pinch' && pointers.size >= 2) {
+  if (gesture.kind === 'pinch') {
+    if (pointers.size < 2) return;
     const [a, b] = [...pointers.values()];
     const d = Math.hypot(a.x - b.x, a.y - b.y);
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
@@ -503,17 +547,15 @@ cv.addEventListener('pointermove', (ev) => {
     panBy(mid.x - gesture.x0, mid.y - gesture.y0);
     return;
   }
-  const dx = p.x - gesture.x0;
-  const dy = p.y - gesture.y0;
   if (gesture.kind === 'paint') {
-    if (!gesture.moved && Math.hypot(dx, dy) > 6) {
-      gesture.moved = true;
-      paintAt(gesture.x0, gesture.y0);
-    }
-    if (gesture.moved) paintAt(p.x, p.y);
+    gesture.moved = true;
+    paintAt(p.x, p.y);
     return;
   }
-  if (!gesture.moved && Math.hypot(dx, dy) > 12) {
+  const dx = p.x - gesture.x0;
+  const dy = p.y - gesture.y0;
+  if (gesture.kind === 'none' && Math.hypot(dx, dy) > 10) {
+    clearTimeout(gesture.hold);
     gesture.moved = true;
     gesture.kind = 'pan';
     gesture.x0 = p.x;
@@ -540,7 +582,9 @@ function panBy(dx: number, dy: number) {
 const endPointer = (ev: PointerEvent) => {
   pointers.delete(ev.pointerId);
   if (!gesture) return;
-  if (gesture.moved) suppressClickUntil = performance.now() + 350;
+  clearTimeout(gesture.hold);
+  // なぞって置いたとき・動かしたときは、そのあとの click（タップ）を無視する
+  if (gesture.moved || gesture.kind === 'paint' || gesture.kind === 'pinch') suppressClickUntil = performance.now() + 350;
   if (pointers.size === 0) gesture = null;
   else if (gesture.kind === 'pinch') gesture = null;
 };
