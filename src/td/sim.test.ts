@@ -10,6 +10,7 @@ import {
   planRaid,
   repairAllCost,
   sell,
+  shieldK,
   startRaid,
   step,
   upgrade,
@@ -55,11 +56,54 @@ describe('TD試作のシミュレーション', () => {
   it('建てる・強化・売る（半分戻る）', () => {
     const g = newGame(1);
     const m0 = g.money;
-    expect(place(g, -1, 5, 'wall')).toBe(true);
-    expect(upgrade(g, -1, 5)).toBe(true);
+    expect(place(g, -1, 5, 'wall')).toBe('ground');
+    expect(upgrade(g, -1, 5, 'ground')).toBe(true);
     expect(g.money).toBe(m0 - 50 - 80);
-    expect(sell(g, -1, 5)).toBe(true);
+    expect(sell(g, -1, 5, 'ground')).toBe(true);
     expect(g.money).toBe(m0 - 130 + 65);
+  });
+
+  it('1つの列に 床・甲板・足場・上の段 を重ねて置ける', () => {
+    const g = newGame(1);
+    g.money = 5000;
+    expect(place(g, 1, 6, 'spike')).toBe('floor');
+    expect(place(g, 1, 6, 'wall')).toBe('ground');
+    expect(place(g, 1, 6, 'gun')).toBe(null); // 甲板は壁でふさがっていて、足場もない
+    expect(place(g, 1, 6, 'scaffold')).toBe('scaffold');
+    expect(place(g, 1, 6, 'gun')).toBe('upper');
+    expect(place(g, 1, 6, 'gun')).toBe(null);
+    // 上に兵器が載っている足場は売れない
+    expect(sell(g, 1, 6, 'scaffold')).toBe(false);
+    expect(sell(g, 1, 6, 'upper')).toBe(true);
+    expect(sell(g, 1, 6, 'scaffold')).toBe(true);
+  });
+
+  it('盾兵は前からの弾に強いが、上の段からの弾は防げない', () => {
+    expect(shieldK({ kind: 'shield' }, false)).toBeLessThan(1);
+    expect(shieldK({ kind: 'shield' }, true)).toBe(1);
+    expect(shieldK({ kind: 'landing' }, false)).toBe(1);
+  });
+
+  it('狙撃兵の一発では瀕死にならない', () => {
+    const g = newGame(11);
+    g.day = 9;
+    g.phase = 'build';
+    startRaid(g);
+    const raid = g.raid!;
+    raid.spawns = [];
+    const s = g.soldiers.find((x) => x.side === -1)!;
+    const full = s.hp;
+    raid.enemies = [
+      { id: 998, kind: 'sniper', side: -1, x: -8, hp: 1, maxHp: 1, captain: false, onDeck: true, cd: 0 },
+      // 襲撃が終わって回復しないよう、遠くにもう1体
+      { id: 997, kind: 'landing', side: 1, x: 40, hp: 999, maxHp: 999, captain: false, onDeck: false, cd: 9 },
+    ];
+    raid.rnd = { ...raid.rnd, next: () => 0 };
+    for (const o of g.soldiers) if (o !== s) o.state = 'dead';
+    s.x = -3;
+    step(g, 0.05);
+    expect(s.state).toBe('ok');
+    expect(s.hp).toBeLessThan(full);
   });
 
   it('壁が敵を止め、傷んだ壁は直せる', () => {

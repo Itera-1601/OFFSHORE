@@ -12,8 +12,14 @@ import {
   ITEMS,
   SEA_GAP,
   SIDES,
-  WALL_HP,
+  ENEMY_NAMES,
+  GUN_RANGE,
+  LAYER_NAMES,
+  canSell,
   cellX,
+  col,
+  isUp,
+  structsOf,
   deckEdge,
   forecast,
   gradeOf,
@@ -39,21 +45,24 @@ import {
   step,
   structName,
   upgrade,
+  WALL_HP as WALL_MAX,
   upgradeCost,
+  type Column,
   type Game,
+  type Layer,
   type Side,
   type Soldier,
   type StructKind,
 } from './sim';
 
-const SAVE_KEY = 'offshore-td-proto-v1';
+const SAVE_KEY = 'offshore-td-proto-v2';
 
 function load(): Game {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) {
       const g = JSON.parse(raw) as Game;
-      if (g && g.phase === 'build' && g.cells) return g;
+      if (g && g.version === 2 && g.phase === 'build' && g.cells) return g;
     }
   } catch {
     /* 読めなければ新しく始める */
@@ -123,7 +132,7 @@ function card(s: Soldier) {
   const cls = ['sc'];
   if (ui.sel === s.id) cls.push('sel');
   if (s.state === 'dying') cls.push('dying');
-  if (s.gunCell !== null) cls.push('gun');
+  if (s.gun) cls.push('gun');
   if (s.goSide !== null) cls.push('moving');
   const hp = (s.hp / soldierMaxHp(s)) * 100;
   const st = s.stats;
@@ -176,8 +185,9 @@ function renderCtrl() {
   const rc = repairAllCost(g);
   ctrl.innerHTML = `
     <div class="col lr">
-      <div class="row">${it('wall')}${it('spike')}${it('gun')}</div>
-      <div class="note">選んでから甲板のマスをタップで置く。置いた物をタップで強化・直す・売る</div>
+      <div class="row">${it('wall')}${it('spike')}</div>
+      <div class="row">${it('gun')}${it('scaffold')}</div>
+      <div class="note">選んでマスをタップで置く。足場を置くと、その上にも兵器を置ける（上の方をタップ）。置く物を選ばずにタップで強化・直す・売る</div>
     </div>
     <div class="col mid">
       ${squad(-1)}${squad(1)}
@@ -198,7 +208,7 @@ function renderOver() {
   let h = '';
   if (g.phase === 'build') {
     const f = forecast(g);
-    h += `<div class="fc">今夜の予報（諜報：中）<br>規模 <b>${f.size}</b> ／ <b>${f.lean}</b>${f.big ? '<br><b>大襲撃・隊長が来る</b>' : ''}</div>`;
+    h += `<div class="fc">今夜の予報（諜報：中）<br>規模 <b>${f.size}</b> ／ <b>${f.lean}</b><br>敵 ${f.kinds.join('・')}${f.fresh.length ? `<br><b>新しい敵：${f.fresh.join('・')}</b>` : ''}${f.big ? '<br><b>大襲撃・隊長が来る</b>' : ''}</div>`;
     if (ui.pop) h += popHtml(ui.pop.side, ui.pop.i);
     if (hint && performance.now() - hint.at < 2500) h += `<div class="toast">${esc(hint.text)}</div>`;
   }
@@ -238,22 +248,37 @@ function renderOver() {
   over.innerHTML = h;
 }
 
-function popHtml(side: Side, i: number) {
-  const st = g.cells[key(side)][i];
-  if (!st) return '';
+function layerHtml(c: Column, layer: Layer) {
+  const st = c[layer]!;
   const uc = upgradeCost(st);
   const rc = repairCost(st);
-  const next = st.kind === 'wall' && uc !== null ? `（${['土のう', '木の柵', 'コンクリート', '鉄板'][st.lv]}へ）` : '';
+  const next = st.kind === 'wall' && uc !== null ? `→${['土のう', '木の柵', 'コンクリート', '鉄板'][st.lv]}` : '';
+  const info =
+    st.kind === 'wall'
+      ? `体力 ${Math.round(st.hp)}/${maxHpOf(st)}`
+      : st.kind === 'gun'
+        ? `射程 ${layer === 'upper' ? GUN_RANGE.upper : GUN_RANGE.ground}`
+        : st.kind === 'spike'
+          ? '遅くして傷'
+          : '上に兵器を置ける';
+  const btn = (act: string, label: string, sub: string, off: boolean) =>
+    `<button class="cb" data-act="${act}" data-layer="${layer}" ${off ? 'disabled' : ''}>${label}<small>${sub}</small></button>`;
+  return `<div class="lrow"><div class="lname">${LAYER_NAMES[layer]}：${structName(st)}${st.kind === 'scaffold' ? '' : ` Lv${st.lv}`}<br><span class="note">${info}</span></div>
+    ${st.kind === 'scaffold' ? '' : btn('up', '強化' + next, uc === null ? '最大' : yen(uc), uc === null || g.money < uc)}
+    ${st.kind === 'wall' ? btn('fix', '直す', yen(rc), rc === 0 || g.money < rc) : ''}
+    ${btn('sell', '売る', '+' + yen(sellValue(st)), !canSell(c, layer))}</div>`;
+}
+
+function popHtml(side: Side, i: number) {
+  const c = col(g, side, i);
+  const list = structsOf(c);
+  if (!list.length) return '';
   const pos = cellToScreen(side, i);
-  const left = Math.max(4, Math.min(field.clientWidth - 190, pos.x - 90));
-  const hpTxt = st.kind === 'wall' ? `体力 ${Math.round(st.hp)} / ${maxHpOf(st)}` : st.kind === 'gun' ? '射程 7マス・兵士が付くと撃つ' : '敵を遅くして傷を与える';
-  return `<div class="pop" style="left:${left}px;top:6px">
-    <div class="t">${sideName(side)} ${i + 1}マス目：${structName(st)} Lv${st.lv}</div>
-    <div class="note">${hpTxt}</div>
-    <button class="cb" data-act="up" ${uc === null || g.money < uc ? 'disabled' : ''}>強化${next}<small>${uc === null ? '最大' : yen(uc)}</small></button>
-    <button class="cb" data-act="fix" ${rc === 0 || g.money < rc ? 'disabled' : ''}>直す<small>${yen(rc)}</small></button>
-    <button class="cb" data-act="sell">売る<small>+${yen(sellValue(st))}</small></button>
-    <button class="cb" data-act="closepop">閉じる</button></div>`;
+  const w = Math.min(330, field.clientWidth - 8);
+  const left = Math.max(4, Math.min(field.clientWidth - w - 4, pos.x - w / 2));
+  return `<div class="pop" style="left:${left}px;top:4px;width:${w}px">
+    <div class="t">${sideName(side)} ${i + 1}列目 <button class="tb" data-act="closepop" style="float:right;min-height:1.6em">✕</button></div>
+    ${list.map(({ layer }) => layerHtml(c, layer)).join('')}</div>`;
 }
 
 function renderUI() {
@@ -342,14 +367,14 @@ app.addEventListener('click', (ev) => {
       save();
       break;
     case 'up':
-      if (ui.pop) upgrade(g, ui.pop.side, ui.pop.i);
+      if (ui.pop) upgrade(g, ui.pop.side, ui.pop.i, el.dataset.layer as Layer);
       break;
     case 'fix':
-      if (ui.pop) repair(g, ui.pop.side, ui.pop.i);
+      if (ui.pop) repair(g, ui.pop.side, ui.pop.i, el.dataset.layer as Layer);
       break;
     case 'sell':
-      if (ui.pop) sell(g, ui.pop.side, ui.pop.i);
-      ui.pop = null;
+      if (ui.pop) sell(g, ui.pop.side, ui.pop.i, el.dataset.layer as Layer);
+      if (ui.pop && !structsOf(col(g, ui.pop.side, ui.pop.i)).length) ui.pop = null;
       break;
     case 'look':
       lookAt(Number(el.dataset.side) as Side | 0);
@@ -392,19 +417,26 @@ function tapField(px: number, py: number) {
     renderUI();
     return;
   }
-  if (!g.cells[key(hit.side)][hit.i] && ui.item && g.money < ITEMS[ui.item].cost) {
-    hint = { text: 'お金が足りません', at: performance.now() };
-  }
-  if (!g.cells[key(hit.side)][hit.i] && !ui.item) {
+  const c = col(g, hit.side, hit.i);
+  const has = structsOf(c).length > 0;
+  if (ui.item) {
+    // 上の方をタップしたら上の段を優先
+    const prefer: Layer | undefined = py < view.deckY - view.scale * SCAFFOLD_H * 0.8 ? 'upper' : undefined;
+    if (g.money < ITEMS[ui.item].cost) {
+      hint = { text: 'お金が足りません', at: performance.now() };
+      if (has) ui.pop = { side: hit.side, i: hit.i };
+    } else if (place(g, hit.side, hit.i, ui.item, prefer)) {
+      ui.pop = null;
+      save();
+    } else if (has) {
+      ui.pop = { side: hit.side, i: hit.i };
+      if (ui.item === 'gun' && !c.scaffold) hint = { text: '甲板がふさがっています。足場を置けば上に置けます', at: performance.now() };
+    }
+  } else if (has) ui.pop = { side: hit.side, i: hit.i };
+  else {
+    ui.pop = null;
     hint = { text: '下で置く物を選んでください', at: performance.now() };
   }
-  const st = g.cells[key(hit.side)][hit.i];
-  if (st) ui.pop = { side: hit.side, i: hit.i };
-  else if (ui.item) {
-    place(g, hit.side, hit.i, ui.item);
-    ui.pop = null;
-    save();
-  } else ui.pop = null;
   renderUI();
 }
 
@@ -507,6 +539,8 @@ function screenToCell(px: number, py: number): { side: Side; i: number } | null 
   return { side, i };
 }
 
+/** 足場の高さ（マス） */
+const SCAFFOLD_H = 2.1;
 const WALL_COLORS = ['#a8905a', '#8a6a40', '#9aa0a6', '#6f7a86'];
 
 function draw(now: number) {
@@ -545,61 +579,46 @@ function draw(now: number) {
   ctx.fillText('本部', sx(0), deckY - u * 1.2);
   bar(sx(-HQ_HALF), deckY - u * 2.85, hqW, g.hqHp / g.hqMax, '#7fd08a');
 
-  // マス
+  // マス（列ごとに 床・甲板・足場・上の段）
+  const upY = deckY - u * SCAFFOLD_H;
   for (const s of SIDES) {
-    const cells = g.cells[key(s)];
     for (let i = 0; i < g.cellCount; i++) {
       const cx = sx(cellX(s, i));
+      if (cx < -u * 2 || cx > w + u * 2) continue;
+      const c = col(g, s, i);
+      const selected = g.phase === 'build' && ui.pop && ui.pop.side === s && ui.pop.i === i;
       if (g.phase === 'build') {
-        const selected = ui.pop && ui.pop.side === s && ui.pop.i === i;
         ctx.strokeStyle = selected ? '#e8a04a' : 'rgba(255,255,255,.12)';
         ctx.lineWidth = selected ? 2 : 1;
-        ctx.strokeRect(cx - u * 0.48, deckY - u * 2.2, u * 0.96, u * 2.2);
-      }
-      const st = cells[i];
-      if (!st) continue;
-      if (st.kind === 'wall') {
-        const mh = (0.9 + 0.25 * st.lv) * u;
-        if (st.hp <= 0) {
-          ctx.fillStyle = '#5a4a40';
-          ctx.fillRect(cx - u * 0.35, deckY - u * 0.3, u * 0.7, u * 0.3);
-        } else {
-          ctx.fillStyle = WALL_COLORS[st.lv - 1];
-          ctx.fillRect(cx - u * 0.3, deckY - mh, u * 0.6, mh);
-          ctx.strokeStyle = 'rgba(0,0,0,.35)';
-          ctx.lineWidth = 1;
-          for (let y = deckY - mh + u * 0.3; y < deckY; y += u * 0.3) {
-            ctx.beginPath();
-            ctx.moveTo(cx - u * 0.3, y);
-            ctx.lineTo(cx + u * 0.3, y);
-            ctx.stroke();
-          }
-          if (st.hp < WALL_HP[st.lv - 1]) bar(cx - u * 0.4, deckY - mh - u * 0.25, u * 0.8, st.hp / maxHpOf(st), st.hp < maxHpOf(st) * 0.3 ? '#e2553f' : '#e8a04a');
-        }
-      } else if (st.kind === 'spike') {
-        ctx.fillStyle = '#c9ced6';
-        const n = 2 + st.lv;
-        for (let k = 0; k < n; k++) {
-          const x0 = cx - u * 0.45 + (k * u * 0.9) / n;
+        ctx.strokeRect(cx - u * 0.48, deckY - u * 3, u * 0.96, u * 3);
+        if (!selected && c.scaffold) {
+          ctx.strokeStyle = 'rgba(255,255,255,.08)';
           ctx.beginPath();
-          ctx.moveTo(x0, deckY);
-          ctx.lineTo(x0 + (u * 0.45) / n, deckY - u * 0.35);
-          ctx.lineTo(x0 + (u * 0.9) / n, deckY);
-          ctx.fill();
+          ctx.moveTo(cx - u * 0.48, upY);
+          ctx.lineTo(cx + u * 0.48, upY);
+          ctx.stroke();
         }
-      } else {
-        ctx.fillStyle = '#3c4a56';
-        ctx.fillRect(cx - u * 0.35, deckY - u * 0.7, u * 0.7, u * 0.7);
-        ctx.fillStyle = '#9fb0bf';
-        ctx.fillRect(s > 0 ? cx : cx - u * 0.75, deckY - u * 0.55, u * 0.75, u * 0.14);
-        ctx.fillStyle = '#e8a04a';
-        ctx.font = `${Math.max(9, u * 0.4)}px DotGothic16, monospace`;
-        ctx.fillText(String(st.lv), cx, deckY - u * 0.15);
-        if (g.phase === 'build' && ui.pop && ui.pop.side === s && ui.pop.i === i) {
-          ctx.fillStyle = 'rgba(232,160,74,.12)';
+      }
+      if (c.floor) drawSpike(cx, deckY, u, c.floor.lv);
+      if (c.scaffold) {
+        ctx.fillStyle = '#5a5048';
+        ctx.fillRect(cx - u * 0.42, upY + u * 0.15, u * 0.08, deckY - upY - u * 0.15);
+        ctx.fillRect(cx + u * 0.34, upY + u * 0.15, u * 0.08, deckY - upY - u * 0.15);
+        ctx.fillStyle = '#7a6a58';
+        ctx.fillRect(cx - u * 0.48, upY, u * 0.96, u * 0.18);
+      }
+      if (c.ground?.kind === 'wall') drawWall(cx, deckY, u, c.ground);
+      if (c.ground?.kind === 'gun') drawGun(cx, deckY, u, s, c.ground.lv);
+      if (c.upper?.kind === 'gun') drawGun(cx, upY, u, s, c.upper.lv);
+      if (selected) {
+        // 選んだ列の兵器の射程
+        for (const [st, up] of [[c.ground, false], [c.upper, true]] as const) {
+          if (st?.kind !== 'gun') continue;
+          const r = up ? GUN_RANGE.upper : GUN_RANGE.ground;
           const x1 = sx(cellX(s, i));
-          const x2 = sx(cellX(s, i) + s * 7);
-          ctx.fillRect(Math.min(x1, x2), deckY - u * 2.2, Math.abs(x2 - x1), u * 2.2);
+          const x2 = sx(cellX(s, i) + s * r);
+          ctx.fillStyle = up ? 'rgba(127,208,138,.12)' : 'rgba(232,160,74,.12)';
+          ctx.fillRect(Math.min(x1, x2), up ? upY - u * 0.9 : deckY - u * 0.9, Math.abs(x2 - x1), u * 0.9);
         }
       }
     }
@@ -611,17 +630,18 @@ function draw(now: number) {
   for (const s of g.soldiers) {
     if (s.state === 'dead') continue;
     const x = g.phase === 'raid' ? sx(s.x) : sx(s.side * (HQ_HALF + 0.5 + 0.5 * order[key(s.side)]++));
+    const base = g.phase === 'raid' && isUp(s) ? upY : deckY;
     const sel = ui.sel === s.id;
     if (s.state === 'dying') {
       ctx.fillStyle = blink ? '#e2553f' : '#7a2a20';
       ctx.fillRect(x - u * 0.35, deckY - u * 0.3, u * 0.7, u * 0.3);
       continue;
     }
-    ctx.fillStyle = s.gunCell !== null ? '#9fd8d0' : '#4fd1c5';
-    ctx.fillRect(x - u * 0.18, deckY - u * 0.85, u * 0.36, u * 0.85);
+    ctx.fillStyle = s.gun ? '#9fd8d0' : '#4fd1c5';
+    ctx.fillRect(x - u * 0.18, base - u * 0.85, u * 0.36, u * 0.85);
     ctx.strokeStyle = sel ? '#e8a04a' : '#c9fff8';
     ctx.lineWidth = sel ? 3 : 1.5;
-    ctx.strokeRect(x - u * 0.18, deckY - u * 0.85, u * 0.36, u * 0.85);
+    ctx.strokeRect(x - u * 0.18, base - u * 0.85, u * 0.36, u * 0.85);
   }
 
   // 敵
@@ -630,22 +650,35 @@ function draw(now: number) {
     for (const e of raid.enemies) {
       const x = sx(e.x);
       const k = e.captain ? 1.35 : 1;
-      const base = e.onDeck ? deckY : seaY;
+      const base = e.onDeck ? deckY : seaY - u * 0.1;
       if (!e.onDeck) {
         ctx.fillStyle = '#c9c2b0';
         ctx.fillRect(x - u * 0.6, seaY - u * 0.15, u * 1.2, u * 0.25);
       }
-      ctx.fillStyle = e.captain ? '#e8d070' : '#c6d07a';
-      ctx.fillRect(x - u * 0.18 * k, base - u * 0.85 * k - (e.onDeck ? 0 : u * 0.1), u * 0.36 * k, u * 0.85 * k);
+      const bw = u * (e.kind === 'sniper' ? 0.28 : 0.36) * k;
+      ctx.fillStyle = e.captain ? '#e8d070' : e.kind === 'sniper' ? '#8a9a5a' : '#c6d07a';
+      ctx.fillRect(x - bw / 2, base - u * 0.85 * k, bw, u * 0.85 * k);
+      if (e.kind === 'shield') {
+        // 盾（本部の方に向けて持つ）
+        ctx.fillStyle = '#8a929c';
+        ctx.fillRect(x - e.side * u * 0.28 - u * 0.07, base - u * 0.8, u * 0.14, u * 0.7);
+      }
+      if (e.kind === 'sniper') {
+        ctx.fillStyle = '#2a2a2a';
+        ctx.fillRect(e.side > 0 ? x - u * 0.75 : x, base - u * 0.62, u * 0.75, u * 0.07);
+      }
       if (e.hp < e.maxHp) bar(x - u * 0.3, base - u * 1.05 * k, u * 0.6, e.hp / e.maxHp, '#e2553f');
     }
-    ctx.strokeStyle = '#ffe08a';
     ctx.lineWidth = 1.5;
     for (const sh of raid.shots) {
-      const y = deckY - u * (sh.gun ? 0.5 : 0.65);
+      ctx.strokeStyle = sh.enemy ? '#ff8a6a' : '#ffe08a';
+      const yUp = upY - u * 0.5;
+      const yLow = deckY - u * 0.55;
+      const y1 = sh.enemy ? yLow : sh.up ? yUp : yLow;
+      const y2 = sh.enemy ? (sh.up ? yUp : yLow) : yLow;
       ctx.beginPath();
-      ctx.moveTo(sx(sh.x1), y);
-      ctx.lineTo(sx(sh.x2), deckY - u * 0.5);
+      ctx.moveTo(sx(sh.x1), y1);
+      ctx.lineTo(sx(sh.x2), y2);
       ctx.stroke();
     }
   }
@@ -670,6 +703,49 @@ function draw(now: number) {
   ctx.strokeStyle = '#e8a04a';
   ctx.lineWidth = 1.5;
   ctx.strokeRect(mx(cam - vh), mmY - 6, mx(cam + vh) - mx(cam - vh), 14);
+}
+
+function drawWall(cx: number, deckY: number, u: number, st: { lv: number; hp: number }) {
+  const mh = (0.9 + 0.25 * st.lv) * u;
+  if (st.hp <= 0) {
+    ctx.fillStyle = '#5a4a40';
+    ctx.fillRect(cx - u * 0.35, deckY - u * 0.3, u * 0.7, u * 0.3);
+    return;
+  }
+  ctx.fillStyle = WALL_COLORS[st.lv - 1];
+  ctx.fillRect(cx - u * 0.3, deckY - mh, u * 0.6, mh);
+  ctx.strokeStyle = 'rgba(0,0,0,.35)';
+  ctx.lineWidth = 1;
+  for (let y = deckY - mh + u * 0.3; y < deckY; y += u * 0.3) {
+    ctx.beginPath();
+    ctx.moveTo(cx - u * 0.3, y);
+    ctx.lineTo(cx + u * 0.3, y);
+    ctx.stroke();
+  }
+  const max = WALL_MAX[st.lv - 1];
+  if (st.hp < max) bar(cx - u * 0.4, deckY - mh - u * 0.25, u * 0.8, st.hp / max, st.hp < max * 0.3 ? '#e2553f' : '#e8a04a');
+}
+function drawSpike(cx: number, deckY: number, u: number, lv: number) {
+  ctx.fillStyle = '#c9ced6';
+  const n = 2 + lv;
+  for (let k = 0; k < n; k++) {
+    const x0 = cx - u * 0.45 + (k * u * 0.9) / n;
+    ctx.beginPath();
+    ctx.moveTo(x0, deckY);
+    ctx.lineTo(x0 + (u * 0.45) / n, deckY - u * 0.35);
+    ctx.lineTo(x0 + (u * 0.9) / n, deckY);
+    ctx.fill();
+  }
+}
+function drawGun(cx: number, baseY: number, u: number, s: Side, lv: number) {
+  ctx.fillStyle = '#3c4a56';
+  ctx.fillRect(cx - u * 0.35, baseY - u * 0.7, u * 0.7, u * 0.7);
+  ctx.fillStyle = '#9fb0bf';
+  ctx.fillRect(s > 0 ? cx : cx - u * 0.75, baseY - u * 0.55, u * 0.75, u * 0.14);
+  ctx.fillStyle = '#e8a04a';
+  ctx.font = `${Math.max(9, u * 0.4)}px DotGothic16, monospace`;
+  ctx.textAlign = 'center';
+  ctx.fillText(String(lv), cx, baseY - u * 0.15);
 }
 
 function bar(x: number, y: number, w: number, r: number, color: string) {
@@ -712,7 +788,20 @@ function loop(now: number) {
 }
 
 // 画面の確認用（スクショを撮るときにマスの位置を知るため）
-(window as unknown as { __td: unknown }).__td = { cellToScreen, lookAt, get cam() { return cam; } };
+(window as unknown as { __td: unknown }).__td = {
+  cellToScreen,
+  lookAt,
+  renderUI,
+  get cam() {
+    return cam;
+  },
+  get scale() {
+    return view.scale;
+  },
+  get g() {
+    return g;
+  },
+};
 
 async function boot() {
   try {
