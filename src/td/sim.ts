@@ -245,6 +245,8 @@ export function newGame(seed = 1): Game {
 }
 
 export const isBigRaid = (day: number) => day % 10 === 0;
+/** 襲撃の長さ（秒）：ふだんは60秒、大襲撃は90秒。時間が来たら残った敵は引き上げる */
+export const raidLength = (day: number) => (isBigRaid(day) ? 90 : 60);
 const dayRng = (g: Game) => rng(g.seed * 1000 + g.day);
 
 /** 試作だけ：盾兵は3日目、狙撃兵は6日目から（本番は10日目・30日目） */
@@ -255,7 +257,7 @@ export const SNIPER_FROM = 6;
 export function planRaid(g: Game) {
   const r = dayRng(g);
   const big = isBigRaid(g.day);
-  const total = Math.round((5 + 3 * g.day) * (big ? 1.15 : 1));
+  const total = Math.round((4 + 2.5 * g.day) * (big ? 1.0 : 1));
   // 方角ごとの重み（多い方角ができる）
   const weight = DIRS.map(() => 0.3 + r.next());
   const sum = weight.reduce((a, b) => a + b, 0);
@@ -267,11 +269,12 @@ export function planRaid(g: Game) {
     }
     return 3;
   };
-  const span = 100 + Math.min(50, g.day * 5);
+  // 敵は襲撃の時間の最初の8割ほどに、3回の波で押し寄せる
+  const span = raidLength(g.day) * 0.8;
   const spawns: Spawn[] = [];
   for (let i = 0; i < total; i++) {
     const wave = r.int(0, 2);
-    const t = 3 + wave * (span / 3) + r.next() * (span / 3) * 0.6;
+    const t = 2 + wave * (span / 3) + r.next() * (span / 3) * 0.6;
     const k = r.next();
     const kind: EnemyKind = g.day >= SNIPER_FROM && k < 0.08 ? 'sniper' : g.day >= SHIELD_FROM && k < 0.35 ? 'shield' : 'landing';
     spawns.push({ at: t, dir: pickDir(), pos: 1 + r.next() * (W - 2), kind, captain: false });
@@ -301,7 +304,7 @@ export function forecast(g: Game) {
 export function enemyMaxHp(day: number, kind: EnemyKind, captain: boolean) {
   const base = 30 + 6 * day;
   const k = kind === 'shield' ? 1.3 : kind === 'sniper' ? 0.6 : 1;
-  return Math.round(base * k * (captain ? 6 : 1));
+  return Math.round(base * k * (captain ? 5 : 1));
 }
 const enemyBreakDps = (day: number) => 9 + day * 1.0;
 const enemyShotDps = (day: number) => 2.2 + day * 0.25;
@@ -573,7 +576,8 @@ export function step(g: Game, dt: number) {
     return;
   }
   if (!raid.spawns.length && !raid.enemies.length) finishRaid(g, false);
-  else if (t > 210) {
+  else if (t >= raidLength(g.day)) {
+    if (raid.enemies.length) report(g, 'info', null, `時間切れ。残った敵（${raid.enemies.length}）は引き上げた`);
     raid.enemies = [];
     raid.spawns = [];
     finishRaid(g, false);

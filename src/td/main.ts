@@ -21,6 +21,7 @@ import {
   hire,
   inGrid,
   isBigRaid,
+  raidLength,
   isHq,
   issue,
   maxHpOf,
@@ -107,7 +108,7 @@ function renderTop() {
   const hp = Math.max(0, g.hqHp / g.hqMax) * 100;
   const phase =
     g.phase === 'raid'
-      ? `<span class="chip raid">${isBigRaid(g.day) ? '大襲撃 ' : '襲撃 '}${Math.floor(g.raid?.t ?? 0)}秒</span>`
+      ? `<span class="chip raid">${isBigRaid(g.day) ? '大襲撃' : '襲撃'} 残り${Math.max(0, Math.ceil(raidLength(g.day) - (g.raid?.t ?? 0)))}秒</span>`
       : g.phase === 'build'
         ? `<span class="chip build">建築</span>`
         : `<span class="chip">結果</span>`;
