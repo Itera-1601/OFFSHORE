@@ -321,7 +321,7 @@ app.addEventListener('click', (ev) => {
       break;
     }
     case 'hire':
-      if (hire(g)) say('部隊を雇いました（隊長と部下4人）。本部のそばに立っています');
+      if (hire(g)) say('部隊を雇いました（隊長と部下3人）。本部のそばに立っています');
       break;
     case 'ammo':
       buyAmmo(g);

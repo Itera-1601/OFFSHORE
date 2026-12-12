@@ -104,8 +104,8 @@ export const soldierMaxHp = (s: Soldier) => 60 + 20 * s.stats.hp;
 export const MEMBER_HP = 40;
 /** 切り合いの届く距離と、1人あたりの強さ */
 export const MELEE_REACH = 1.0;
-export const MELEE_DPS = 8;
-export const SQUAD_SIZE = 4;
+export const MELEE_DPS = 10;
+export const SQUAD_SIZE = 3;
 /** 部隊の人数（隊長を含む） */
 export const squadSize = (s: Soldier) => (s.state === 'ok' ? s.members + 1 : 0);
 /** 部隊全体の体力の割合（札のバー用） */
@@ -954,7 +954,7 @@ function soldiersShoot(g: Game, dt: number) {
     } else {
       // 部隊の人数ぶん、まとめて撃つ（人数が減ると弱くなる）
       s.cooldown = 1.0;
-      const volley = 0.45 * squadSize(s);
+      const volley = 0.56 * squadSize(s);
       if (raid.rnd.next() < 0.5 + 0.08 * s.stats.shoot) hit(g, s, target, (7 + 2.5 * s.stats.shoot) * volley, !!high, 0.3);
     }
   }
