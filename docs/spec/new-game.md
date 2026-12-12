@@ -17,6 +17,7 @@
 - 注意：前のチャットの作業フォルダに、docs/design・docs/spec・docs/handoff.md を docs/old/ へ移す変更（44ファイル）がコミットされずに残っていたらしい。誰の作業か分からない。docs/handoff.md と docs/README.md の古い spec はまだ傭兵団版の内容のまま
 
 ## 全体で決まったこと
+- 遊びの土台は Bad North のスタイル。要所にクラクラの仕組みを混ぜる。拠点は100日を通して同じ1つ（2026-12-13。調べは research/similar-games.md と research/clash-of-clans.md）
 - 売り方：Steam で買い切りのインディーゲーム。スマホゲームの作り（ガチャ・スタミナ・課金）はやめる
 
 ## Steam 向けにしたことで変わること（案）
