@@ -36,6 +36,9 @@ import {
   needsResupply,
   squadHpRatio,
   squadSize,
+  WEAPONS,
+  inCone,
+  outward,
   seenByUs,
   isRevealed,
   lightSight,
@@ -64,14 +67,14 @@ import {
   type StructKind,
 } from './sim';
 
-const SAVE_KEY = 'offshore-td-proto-v4';
+const SAVE_KEY = 'offshore-td-proto-v5';
 
 function load(): Game {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) {
       const g = JSON.parse(raw) as Game;
-      if (g && g.version === 4 && g.phase === 'build' && Array.isArray(g.grid)) {
+      if (g && g.version === 5 && g.phase === 'build' && Array.isArray(g.grid)) {
         // 前の版で土のうに埋まった兵士がいれば、空いたマスへ出す
         fixPosts(g);
         return g;
@@ -144,6 +147,7 @@ function renderTop() {
 }
 
 /* ───────── 兵士の札 ───────── */
+const WSHORT = { assault: 'AR', shotgun: 'SG', sniper: 'SR' } as const;
 function card(s: Soldier) {
   const cls = ['sc'];
   if (ui.sel === s.id) cls.push('sel');
@@ -154,7 +158,7 @@ function card(s: Soldier) {
   const n = s.state === 'ok' ? '●'.repeat(squadSize(s)) + '○'.repeat(s.maxMembers + 1 - squadSize(s)) : '倒れた';
   const drill = `<span class="dr">練${s.drill}</span>`;
   return `<div class="${cls.join(' ')}" data-act="sel" data-id="${s.id}">
-    <span class="gr">${gradeOf(s.stats)}</span>${drill}<div class="face"></div><span class="nm">${esc(s.name)}隊</span>
+    <span class="gr">${gradeOf(s.stats)}</span>${drill}<span class="wp">${WSHORT[s.weapon]}</span><div class="face"></div><span class="nm">${esc(s.name)}隊</span>
     <span class="mm">${s.resupply ? '補充中' : n}</span>
     <div class="hpb"><b style="width:${hp}%;${s.state === 'dying' ? 'background:var(--bad)' : ''}"></b></div></div>`;
 }
@@ -171,7 +175,7 @@ function selectedInfo() {
   const s = g.soldiers.find((x) => x.id === ui.sel);
   if (!s) return '';
   const st = s.stats;
-  return `${esc(s.name)}隊（隊長の等級${gradeOf(st)}・練度${s.drill}）射撃${rankOf(st.shoot)} 体力${rankOf(st.hp)} 機動${rankOf(st.move)} 冷静${rankOf(st.calm)}`;
+  return `${esc(s.name)}隊（${WEAPONS[s.weapon].name}・等級${gradeOf(st)}・練度${s.drill}）射撃${rankOf(st.shoot)} 体力${rankOf(st.hp)} 機動${rankOf(st.move)} 冷静${rankOf(st.calm)}`;
 }
 
 /* ───────── 下の操作欄 ───────── */
@@ -870,10 +874,9 @@ function fireCells() {
   const out = new Uint8Array(W * W);
   for (const s of g.soldiers) {
     if (s.state === 'dead') continue;
-    const st = at(g, s.post.x, s.post.y);
-    const r = st?.kind === 'tower' ? towerRange(st.lv) : rifleRange(s) + (st?.kind === 'perch' ? HIGH_BONUS : 0);
-    for (let y = 0; y < W; y++)
-      for (let x = 0; x < W; x++) if (Math.hypot(x - s.post.x, y - s.post.y) <= r) out[y * W + x] = 1;
+    // 持ち場から外を向いたときの扇
+    const v = { ...s, x: s.post.x + 0.5, y: s.post.y + 0.5, face: outward(s.post) };
+    for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) if (inCone(g, v, x + 0.5, y + 0.5)) out[y * W + x] = 1;
   }
   return out;
 }
@@ -1243,7 +1246,14 @@ function draw(now: number) {
         f: () => {
           const k = e.captain ? 1.4 : e.kind === 'sniper' ? 0.85 : 1;
           const color = e.captain ? '#e8d070' : e.kind === 'sniper' ? '#8a9a5a' : '#c6d07a';
-          const p = person(e.x, e.y, e.landed ? 0 : 3 * u, color, '#4a5020', k);
+          const down = (e.pinned ?? 0) > 0;
+          const p = person(e.x, e.y, e.landed ? 0 : 3 * u, color, '#4a5020', down ? k * 0.6 : k);
+          if (down) {
+            ctx.fillStyle = '#ffe9a0';
+            ctx.font = `bold ${Math.max(9, 10 * u)}px monospace`;
+            ctx.textAlign = 'center';
+            ctx.fillText('↓', p.x, p.y - 12 * u);
+          }
           if (e.kind === 'shield') {
             ctx.fillStyle = '#8a929c';
             ctx.fillRect(p.x - 6 * u, p.y - 10 * u, 3 * u, 9 * u);

@@ -96,3 +96,4 @@ button { font-family: inherit; font-size: inherit; color: inherit; }
 .pop .lrow .cb { flex: 1; min-height: 2.4em; }
 .sc .dr { position: absolute; left: 3px; top: 1px; font-size: .75em; color: #ffe9a0; }
 .sc .mm { letter-spacing: -1px; }
+.sc .wp { position: absolute; right: 1px; top: 1.15em; font-size: .7em; color: #9fd8d0; }
