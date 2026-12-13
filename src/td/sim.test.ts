@@ -4,6 +4,11 @@ import {
   HQ,
   W,
   HIGH_BONUS,
+  seenByUs,
+  isRevealed,
+  REVEAL_TIME,
+  AMBUSH,
+  CENTER,
   onHigh,
   at,
   autoBuild,
@@ -62,14 +67,18 @@ function playAll(seed: number) {
   const g = newGame(seed);
   const deaths: number[] = [];
   const times: number[] = [];
+  let ambushes = 0;
+  let recruits = 0;
   while (g.phase === 'build') {
     autoBuild(g);
     playDay(g);
     deaths.push(g.lastResult?.dead.length ?? 0);
     times.push(g.lastResult?.time ?? 0);
+    ambushes += g.lastResult?.ambushes ?? 0;
+    recruits += g.lastResult?.recruits ?? 0;
     if ((g.phase as string) === 'result') nextDay(g);
   }
-  return { g, deaths, times };
+  return { g, deaths, times, ambushes, recruits };
 }
 
 describe('TD試作（斜め見下ろし）のシミュレーション', () => {
@@ -205,6 +214,39 @@ describe('TD試作（斜め見下ろし）のシミュレーション', () => {
     expect(s.post).toEqual(back);
   });
 
+  it('視界：遠くの敵は見えない。索敵塔で見える', () => {
+    const g = newGame(9);
+    expect(seenByUs(g, -6, 7)).toBe(false);
+    expect(seenByUs(g, CENTER, CENTER)).toBe(true);
+    expect(place(g, 1, 7, 'light')).toBe(true);
+    expect(seenByUs(g, -4, 7.5)).toBe(true);
+  });
+
+  it('奇襲：バレていない部隊の一撃は強く、撃つとバレる', () => {
+    const g = newGame(10);
+    startRaid(g);
+    const s = g.soldiers[0];
+    expect(isRevealed(g, s)).toBe(false);
+    s.revealUntil = g.raid!.t + REVEAL_TIME;
+    expect(isRevealed(g, s)).toBe(true);
+    expect(AMBUSH).toBeGreaterThan(1);
+  });
+
+  it('練度：生き延びると上がり、新兵で補充すると下がってお金がかかる', () => {
+    const g = newGame(11);
+    startRaid(g);
+    const s = g.soldiers[0];
+    s.members = 1;
+    g.raid!.spawns = [];
+    g.raid!.enemies = [];
+    for (let i = 0; i < 2000 && g.phase === 'raid'; i++) step(g, 0.1);
+    // 1上がって、新兵2人で2下がる
+    expect(s.drill).toBe(0);
+    expect(s.members).toBe(s.maxMembers);
+    expect(g.lastResult!.recruits).toBe(2);
+    expect(g.soldiers[1].drill).toBe(1);
+  });
+
   it('高い所（見張り台）から撃つと射程が伸びる', () => {
     expect(HIGH_BONUS).toBeGreaterThan(0);
     const g = newGame(8);
@@ -224,8 +266,14 @@ describe('TD試作（斜め見下ろし）のシミュレーション', () => {
     const lostDays: number[] = [];
     let deaths = 0;
     const times: number[] = [];
+    let amb = 0;
+    let rec = 0;
+    let days = 0;
     for (let seed = 1; seed <= N; seed++) {
       const r = playAll(seed);
+      amb += r.ambushes;
+      rec += r.recruits;
+      days += r.times.length;
       if (r.g.phase === 'won') won++;
       else lostDays.push(r.g.day);
       deaths += r.deaths.reduce((a, b) => a + b, 0);
@@ -233,7 +281,7 @@ describe('TD試作（斜め見下ろし）のシミュレーション', () => {
     }
     const avgT = times.reduce((a, b) => a + b, 0) / times.length;
     console.log(
-      `[TD試作] ${N}回中 ${won}回クリア / 負けた日 ${JSON.stringify(lostDays)} / 1回あたり死者 ${(deaths / N).toFixed(1)}人 / 襲撃の長さ 平均${avgT.toFixed(0)}秒`,
+      `[TD試作] ${N}回中 ${won}回クリア / 負けた日 ${JSON.stringify(lostDays)} / 1回あたり死者 ${(deaths / N).toFixed(1)}人 / 襲撃の長さ 平均${avgT.toFixed(0)}秒 / 1日あたり 奇襲${(amb / days).toFixed(1)}回・補充した新兵${(rec / days).toFixed(1)}人`,
     );
     expect(lostDays.every((d) => d > 3)).toBe(true);
     expect(won).toBeGreaterThan(N * 0.25);

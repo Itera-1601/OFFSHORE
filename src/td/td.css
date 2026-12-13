@@ -94,3 +94,5 @@ button { font-family: inherit; font-size: inherit; color: inherit; }
 .pop .lrow { display: flex; gap: 4px; align-items: center; border-top: 1px solid var(--line); padding-top: 4px; }
 .pop .lname { flex: 1.5; line-height: 1.3; }
 .pop .lrow .cb { flex: 1; min-height: 2.4em; }
+.sc .dr { position: absolute; left: 3px; top: 1px; font-size: .75em; color: #ffe9a0; }
+.sc .mm { letter-spacing: -1px; }
