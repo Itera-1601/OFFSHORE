@@ -60,6 +60,7 @@ import {
   inCone,
   outward,
   seenByUs,
+  boatSeen,
   isRevealed,
   lightSight,
   recruitCost,
@@ -1472,6 +1473,8 @@ function draw(now: number) {
   if (raid) {
     // 船：横づけする場所までの進路を点線で出す（暗い所でも）。船そのものは見えているときだけ
     for (const b of raid.boats) {
+      // 見つけるまでは、進路も着く場所も出さない
+      if (!b.spotted) continue;
       const inX = Math.max(lo + 0.5, Math.min(hi - 0.5, b.tx));
       const inY = Math.max(lo + 0.5, Math.min(hi - 0.5, b.ty));
       if (!b.docked) {
@@ -1488,7 +1491,7 @@ function draw(now: number) {
       }
       // 乗り込んでくる場所の印
       diamond(Math.floor(inX), Math.floor(inY), 'rgba(226,85,63,.28)', '#e2553f');
-      if (!seenByUs(g, b.x, b.y)) continue;
+      if (!boatSeen(g, b.x, b.y)) continue;
       items.push({
         d: b.x + b.y - 1.2,
         f: () => {

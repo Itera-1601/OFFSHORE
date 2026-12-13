@@ -217,6 +217,10 @@ export interface Boat {
   hp: number;
   maxHp: number;
   docked: boolean;
+  /** 味方が一度でも見つけたか（見つけるまで進路も着く場所も分からない） */
+  spotted: boolean;
+  /** 乗っている敵の種類（見つけたときの報告用） */
+  crew: EnemyKind[];
   /** 次の1人がはしごを登り始めるまで */
   next: number;
 }
@@ -555,15 +559,19 @@ export function planRaid(g: Game, day = g.day) {
   return { spawns, total: spawns.reduce((a, s) => a + s.men.length + (s.captain ? 1 : 0), 0), count, big, kinds, boatKinds };
 }
 
-/** 予報（諜報：中）。規模、多い方角、敵と船の種類 */
+/** 予報が方角を外す割合（諜報：中） */
+export const FORECAST_MISS = 0.3;
+/** 予報（諜報：中）。規模、多いらしい方角（外れることがある）、敵と船の種類 */
 export function forecast(g: Game, day = g.day) {
   const p = planRaid(g, day);
   const size = p.total < 12 ? '小' : p.total < 28 ? '中' : '大';
-  const many = DIRS.slice()
-    .sort((a, b) => p.count[b] - p.count[a])
-    .filter((d) => p.count[d] >= p.total * 0.3)
-    .map((d) => DIR_NAMES[d]);
-  const lean = many.length ? `${many.join('と')}が多い` : '四方から同じくらい';
+  // 方角は「らしい」までしか分からない（諜報：中。3割は外れる）。割合は出さない
+  const r = rng(g.seed * 1000 + day + 313);
+  const top = DIRS.slice().sort((a, b) => p.count[b] - p.count[a])[0];
+  const even = p.count[top] < p.total * 0.35;
+  const miss = r.next() < FORECAST_MISS;
+  const guess = miss ? ((top + 1 + r.int(0, 2)) % 4) : top;
+  const lean = even && !miss ? '方角はつかめない' : `${DIR_NAMES[guess]}が多いらしい`;
   const fresh: string[] = [];
   if (day >= SHIELD_FROM && !g.raidDays.some((d) => d < day && d >= SHIELD_FROM)) fresh.push('盾兵');
   if (day >= SNIPER_FROM && !g.raidDays.some((d) => d < day && d >= SNIPER_FROM)) fresh.push('狙撃兵');
@@ -1023,7 +1031,8 @@ function launch(g: Game, sp: Spawn) {
   const raid = g.raid!;
   const { lo, hi, size } = baseRange(g);
   const along = lo + 0.8 + sp.pos * (size - 1.6);
-  const off = 8;
+  // 遠くの海から来る。索敵塔や外を向いた扇で早く見つけるほど、構える時間ができる
+  const off = 10;
   const edge = 0.35;
   const P = [
     { x: along, y: lo - off, tx: along, ty: lo - edge },
@@ -1033,15 +1042,13 @@ function launch(g: Game, sp: Spawn) {
   ][sp.dir];
   const B = BOATS[sp.kind];
   const hull = Math.round(B.hull * (1 + g.day / 30) * (sp.captain ? 2 : 1));
-  raid.boats.push({ id: sp.boat, kind: sp.kind, dir: sp.dir, x: P.x, y: P.y, tx: P.tx, ty: P.ty, hp: hull, maxHp: hull, docked: false, next: 0.5 });
+  raid.boats.push({ id: sp.boat, kind: sp.kind, dir: sp.dir, x: P.x, y: P.y, tx: P.tx, ty: P.ty, hp: hull, maxHp: hull, docked: false, spotted: false, crew: sp.men, next: 0.5 });
   const crew = sp.men.map((k) => ({ kind: k, captain: false }));
   if (sp.captain) crew.unshift({ kind: 'landing', captain: true });
   for (const c of crew) {
     const hp = enemyMaxHp(g.day, c.kind, c.captain);
     raid.enemies.push({ id: g.nextId++, boat: sp.boat, aboard: true, kind: c.kind, dir: sp.dir, x: P.x, y: P.y, hp, maxHp: hp, captain: c.captain, landed: false, cd: 1 + raid.rnd.next() * 2 });
   }
-  report(g, 'see', { x: P.x, y: P.y }, `${DIR_NAMES[sp.dir]}から${B.name}が来る！`, `boat${sp.dir}${Math.floor(raid.t / 15)}`);
-  for (const k of new Set(sp.men)) if (k !== 'landing') report(g, 'see', null, `${DIR_NAMES[sp.dir]}に${ENEMY_NAMES[k]}がいます！`, `kind${k}${sp.dir}`);
 }
 
 /** 船を進める。横づけしたら1人ずつはしごを登る */
@@ -1049,6 +1056,12 @@ function moveBoats(g: Game, dt: number) {
   const raid = g.raid!;
   for (const b of raid.boats) {
     const crew = raid.enemies.filter((e) => e.aboard && e.boat === b.id && e.hp > 0);
+    // 味方の視界（部隊の扇・索敵塔の光）に入ったら見つける。見つけた船は進路と着く場所が分かる
+    if (!b.spotted && boatSeen(g, b.x, b.y)) {
+      b.spotted = true;
+      report(g, 'see', { x: b.x, y: b.y }, `${DIR_NAMES[b.dir]}から${BOATS[b.kind].name}！`);
+      for (const k of new Set(b.crew)) if (k !== 'landing') report(g, 'see', { x: b.x, y: b.y }, `${DIR_NAMES[b.dir]}の船に${ENEMY_NAMES[k]}がいます！`, `kind${k}${b.dir}`);
+    }
     if (!b.docked) {
       const d = Math.hypot(b.tx - b.x, b.ty - b.y);
       const m = Math.min(d, BOATS[b.kind].speed * dt);
@@ -1058,7 +1071,7 @@ function moveBoats(g: Game, dt: number) {
       }
       if (d - m < 0.01) {
         b.docked = true;
-        report(g, 'see', { x: b.tx, y: b.ty }, `${DIR_NAMES[b.dir]}に${BOATS[b.kind].name}が横づけ！ 乗り込んでくる`, `dock${b.dir}${Math.floor(raid.t / 10)}`);
+        if (b.spotted) report(g, 'see', { x: b.tx, y: b.ty }, `${DIR_NAMES[b.dir]}に${BOATS[b.kind].name}が横づけ！ 乗り込んでくる`, `dock${b.dir}${Math.floor(raid.t / 10)}`);
       }
     } else if (crew.length) {
       b.next -= dt;
@@ -1252,7 +1265,7 @@ function moveEnemies(g: Game, dt: number) {
       if (e.climb <= 0) {
         e.climb = 0;
         e.landedAt = raid.t;
-        report(g, 'see', { x: e.x, y: e.y }, `${DIR_NAMES[e.dir]}に敵が乗り込んだ！`, `land${e.dir}${Math.floor(raid.t / 10)}`);
+        if (seenByUs(g, e.x, e.y) || raid.boats.some((b) => b.id === e.boat && b.spotted)) report(g, 'see', { x: e.x, y: e.y }, `${DIR_NAMES[e.dir]}に敵が乗り込んだ！`, `land${e.dir}${Math.floor(raid.t / 10)}`);
       }
       continue;
     }
@@ -1398,6 +1411,22 @@ export function seenByUs(g: Game, x: number, y: number) {
     const st = at(g, cx, cy);
     if (!st || st.hp <= 0 || st.kind !== 'light') return;
     if (Math.hypot(cx + 0.5 - x, cy + 0.5 - y) <= lightSight(st.lv)) lit = true;
+  });
+  return lit;
+}
+/** 船は大きいので、人より遠くから見つけられる（扇・光の長さ＋この分） */
+export const BOAT_SIGHT = 3;
+export function boatSeen(g: Game, x: number, y: number) {
+  for (const s of g.soldiers) {
+    if (s.state === 'dead') continue;
+    const c = coneOf(g, s);
+    const d = Math.hypot(x - s.x, y - s.y);
+    if (d <= c.r + BOAT_SIGHT && Math.abs(angDiff(Math.atan2(y - s.y, x - s.x), c.face)) <= c.half) return true;
+  }
+  let lit = false;
+  forBase(g, (cx, cy) => {
+    const st = at(g, cx, cy);
+    if (!lit && st && st.hp > 0 && st.kind === 'light' && Math.hypot(cx + 0.5 - x, cy + 0.5 - y) <= lightSight(st.lv) + BOAT_SIGHT) lit = true;
   });
   return lit;
 }

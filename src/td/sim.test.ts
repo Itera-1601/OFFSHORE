@@ -47,8 +47,12 @@ import {
   lotteryEV,
   isBigRaid,
   WEAPONS,
+  BOATS,
+  DIR_NAMES,
   type Game,
 } from './sim';
+const BOATS_NAME = (k: keyof typeof BOATS) => BOATS[k].name;
+const DIR = (d: number) => DIR_NAMES[d];
 
 function playDay(g: Game) {
   startRaid(g);
@@ -382,6 +386,47 @@ describe('TD試作（斜め見下ろし）のシミュレーション', () => {
     const r = lottery(g, 99999)!;
     expect(r.bet).toBe(240);
     expect(lottery(g, 10)).toBe(null);
+  });
+
+  it('見つけるまで船は分からない：視界に入ったら報告が出て、進路が分かる', () => {
+    const g = newGame(21);
+    while (!isRaidDay(g)) nextDay(g);
+    // 四方の縁に1部隊ずつ（外を向く）
+    const posts = [{ x: 12, y: 8 }, { x: 15, y: 12 }, { x: 11, y: 15 }, { x: 8, y: 11 }];
+    g.soldiers.forEach((s, i) => setPost(g, s.id, posts[i].x, posts[i].y));
+    startRaid(g);
+    let spottedAt = -1;
+    let hidden = 0;
+    for (let i = 0; i < 600 && g.phase === 'raid'; i++) {
+      step(g, 0.1);
+      for (const b of g.raid?.boats ?? []) {
+        if (!b.spotted) {
+          hidden++;
+          expect(g.reports.some((r) => r.text === `${DIR(b.dir)}から${BOATS_NAME(b.kind)}！` && r.at && Math.hypot(r.at.x - b.x, r.at.y - b.y) < 0.01)).toBe(false);
+        } else if (spottedAt < 0) spottedAt = g.raid!.t;
+      }
+    }
+    expect(hidden).toBeGreaterThan(0);
+    expect(spottedAt).toBeGreaterThan(0);
+  });
+
+  it('予報の方角は「らしい」までで、外れることがある', () => {
+    let miss = 0;
+    let n = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const g = newGame(seed);
+      const d = g.raidDays[0];
+      const f = forecast(g, d);
+      expect(f.lean).toMatch(/らしい|つかめない/);
+      const p = planRaid(g, d);
+      const top = [0, 1, 2, 3].sort((a, b) => p.count[b] - p.count[a])[0];
+      if (f.lean.endsWith('らしい')) {
+        n++;
+        if (!f.lean.startsWith(['北', '東', '南', '西'][top])) miss++;
+      }
+    }
+    expect(miss).toBeGreaterThan(0);
+    expect(miss).toBeLessThan(n);
   });
 
   it('扇の形：アサルト60°、ショットガン110°、スナイパー20°', () => {
