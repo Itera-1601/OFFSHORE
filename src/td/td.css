@@ -97,3 +97,9 @@ button { font-family: inherit; font-size: inherit; color: inherit; }
 .sc .dr { position: absolute; left: 3px; top: 1px; font-size: .75em; color: #ffe9a0; }
 .sc .mm { letter-spacing: -1px; }
 .sc .wp { position: absolute; right: 1px; top: 1.15em; font-size: .7em; color: #9fd8d0; }
+.grade { font-size: 3em; line-height: 1; text-align: center; color: var(--accent); }
+.grade small { font-size: .3em; color: var(--muted); margin-left: .4em; }
+.grade.gS { color: #ffd86a; } .grade.gA { color: #7fd08a; } .grade.gB { color: #8fb7ff; } .grade.gC { color: var(--muted); } .grade.gD { color: var(--bad); }
+.cb.cand { display: block; text-align: left; line-height: 1.3; padding: 4px 6px; font-size: .9em; }
+.modal .box { max-height: 96%; overflow-y: auto; }
+.cb.cand b { color: var(--accent); font-weight: normal; }
