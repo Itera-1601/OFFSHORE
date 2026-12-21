@@ -219,7 +219,7 @@ function renderTop() {
     <span class="chip">${yen(g.money)}</span>
     <span class="chip">弾 ${g.ammo}</span>
     <span class="chip">名声 ${g.fame}</span>${g.debt ? `<span class="chip ${g.debt > debtLimit(g) ? 'bad' : ''}">借金 ${yen(g.debt)}</span>` : ''}
-    <span class="sp"></span>${(g.phase === 'build' || g.phase === 'raid') && !ui.folded ? `<button class="tb" data-act="fold">▼ メニューをしまう</button>` : ''}${right}`;
+    <span class="sp"></span>${right}`;
 }
 
 /* ───────── 兵士の札 ───────── */
@@ -409,6 +409,8 @@ function renderOver() {
   if (g.phase === 'build' && ui.modal === 'lottery') h += lotteryHtml();
   if (g.phase === 'build' && ui.modal === 'dispatch') h += dispatchHtml();
   if (g.phase === 'build' && ui.modal === 'bank') h += bankHtml();
+  // しまうボタンは地図の左下（上の帯は狭い画面だと右端が切れるため）
+  if ((g.phase === 'build' || g.phase === 'raid') && !ui.folded && !ui.modal) h += `<button class="foldtab" data-act="fold">▼ メニューをしまう</button>`;
   if (g.phase === 'build' || g.phase === 'raid')
     h += `<div class="nav"><button class="tb" data-act="zoom" data-z="-1">−</button><button class="tb" data-act="zoom" data-z="0">全体</button><button class="tb" data-act="zoom" data-z="1">＋</button></div>`;
   over.innerHTML = h;
