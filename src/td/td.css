@@ -103,3 +103,21 @@ button { font-family: inherit; font-size: inherit; color: inherit; }
 .cb.cand { display: block; text-align: left; line-height: 1.3; padding: 4px 6px; font-size: .9em; }
 .modal .box { max-height: 96%; overflow-y: auto; }
 .cb.cand b { color: var(--accent); font-weight: normal; }
+
+/* 派遣・借金 */
+.sc.away { opacity: .45; }
+.morning { border-bottom: 1px solid #2f5a7a; margin-bottom: 3px; padding-bottom: 3px; color: #cfe6f5; }
+.box.wide { max-width: min(640px, 96vw); }
+.offer { border: 2px solid var(--line); padding: 4px 6px; margin: 4px 0; }
+.offer.taken { border-color: var(--accent); }
+.offer small { display: block; opacity: .75; }
+.offer .row { flex-wrap: wrap; }
+.cb.pick.safe small { color: var(--good); }
+.cb.pick.minor small { color: var(--accent); }
+.cb.pick.bad small { color: var(--bad); }
+.chip.bad { color: var(--bad); }
+.cb.on small { color: #0b3a20; }
+/* 予報の箱が長くなっても重ならないよう、拡大のボタンは右下に置く */
+.nav { left: auto; right: 8px; bottom: 8px; }
+.fc { max-width: 52%; }
+.morning { font-size: .82em; line-height: 1.35; }

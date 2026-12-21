@@ -88,6 +88,23 @@ import {
   upgrade,
   upgradeCost,
   whyNot,
+  MISSIONS,
+  STAR_NEED,
+  DEBT_STEP,
+  DEBT_OVER_DAYS,
+  borrow,
+  canBorrow,
+  canRepay,
+  canSend,
+  debtLimit,
+  dispatch,
+  isOut,
+  migrate,
+  predict,
+  recall,
+  repay,
+  strengthOf,
+  memberCap,
   type Game,
   type Soldier,
   type Struct,
@@ -103,7 +120,8 @@ function load(): Game {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) {
       const g = JSON.parse(raw) as Game;
-      if (g && g.version === 6 && g.phase === 'build' && Array.isArray(g.grid)) {
+      if (g && ((g.version as number) === 6 || g.version === 7) && g.phase === 'build' && Array.isArray(g.grid)) {
+        migrate(g);
         // 前の版で土のうに埋まった兵士がいれば、空いたマスへ出す
         fixPosts(g);
         return g;
@@ -129,8 +147,8 @@ function retryDay(): boolean {
     const raw = localStorage.getItem(DAY_KEY);
     if (!raw) return false;
     const d = JSON.parse(raw) as Game;
-    if (d.version !== 6 || d.day !== g.day) return false;
-    g = d;
+    if (((d.version as number) !== 6 && d.version !== 7) || !(d.day === g.day || (g.lostWhy === 'debt' && d.day === g.day - 1))) return false;
+    g = migrate(d);
     save();
     return true;
   } catch {
@@ -151,7 +169,7 @@ const ui = {
   /** 置く物、または 'sell'（売る道具）・'stow'（しまう道具） */
   item: null as StructKind | 'sell' | 'stow' | null,
   /** 開いている小窓：雇う・くじ */
-  modal: null as 'hire' | 'lottery' | null,
+  modal: null as 'hire' | 'lottery' | 'dispatch' | 'bank' | null,
   sel: null as number | null,
   pop: null as { x: number; y: number } | null,
   log: false,
@@ -198,7 +216,7 @@ function renderTop() {
     <span class="chip">本部Lv${g.hqLv} <span class="hpbar"><b style="width:${hp}%"></b></span></span>
     <span class="chip">${yen(g.money)}</span>
     <span class="chip">弾 ${g.ammo}</span>
-    <span class="chip">名声 ${g.fame}</span>
+    <span class="chip">名声 ${g.fame}</span>${g.debt ? `<span class="chip ${g.debt > debtLimit(g) ? 'bad' : ''}">借金 ${yen(g.debt)}</span>` : ''}
     <span class="sp"></span>${right}`;
 }
 
@@ -209,13 +227,20 @@ function card(s: Soldier) {
   if (s.state === 'dying') cls.push('dying');
   if (g.phase === 'raid' ? !!onTower(g, s) : at(g, s.post.x, s.post.y)?.kind === 'tower') cls.push('gun');
   if (s.resupply) cls.push('rest');
+  const out = g.phase === 'build' && isOut(g, s);
+  if (out) cls.push('away');
   const hp = (s.state === 'ok' ? squadHpRatio(s) : s.hp / soldierMaxHp(s)) * 100;
-  const n = s.state === 'ok' ? '●'.repeat(squadSize(s)) + '○'.repeat(s.maxMembers + 1 - squadSize(s)) : '倒れた';
+  const n = s.state === 'ok' ? '●'.repeat(squadSize(s)) + '○'.repeat(Math.max(0, memberCap(s) + 1 - squadSize(s))) + '×'.repeat(s.hurtMembers) : '倒れた';
   const drill = `<span class="dr">練${s.drill + 1}</span>`;
   return `<div class="${cls.join(' ')}" data-act="sel" data-id="${s.id}">
     <span class="gr">${gradeOf(s.stats)}</span>${drill}<span class="wp">${WEAPONS[s.weapon].short}${s.weapon === 'grenade' && g.phase === 'raid' ? s.nades : ''}</span><div class="face"></div><span class="nm">${esc(s.name)}隊</span>
-    <span class="mm">${s.resupply ? '補充中' : n}</span>
+    <span class="mm">${out ? awayText(s) : s.resupply ? '補充中' : n}</span>
     <div class="hpb"><b style="width:${hp}%;${s.state === 'dying' ? 'background:var(--bad)' : ''}"></b></div></div>`;
+}
+function awayText(s: Soldier) {
+  if (s.awayWhy === 'hurt') return `けが〜${s.away}日`;
+  if (s.away) return `任務〜${s.away}日`;
+  return '出発前';
 }
 function squad() {
   return `<div class="squad">${g.soldiers.filter((s) => s.state !== 'dead').map(card).join('')}</div>`;
@@ -289,6 +314,10 @@ function renderCtrl() {
         <button class="cb ${up ? 'on' : ''}" data-act="raiseHq" ${up ? '' : 'disabled'}>本部Lv${g.hqLv + 1}へ<small>${upNote}</small></button>
       </div>
       <div class="row">
+        <button class="cb ${g.offers.some((o) => o.squadId === null) ? 'on' : ''}" data-act="dispatch">派遣<small>${g.offers.length ? `依頼${g.offers.length}件・受けた${g.offers.filter((o) => o.squadId !== null).length}` : '今日は依頼なし'}</small></button>
+        <button class="cb" data-act="bank">借金<small>${g.debt ? yen(g.debt) : `限度 ${yen(debtLimit(g))}`}</small></button>
+      </div>
+      <div class="row">
         <button class="cb ${rc > 0 ? 'on' : ''}" data-act="repairAll" ${rc === 0 ? 'disabled' : ''}>${rc === 0 ? '直す物なし' : `まとめて直す（${damagedCount(g)}）`}<small>${rc === 0 ? '' : yen(rc)}</small></button>
         ${raidDay ? `<button class="cb go" data-act="raid">襲撃へ ▶</button>` : `<button class="cb go" data-act="rest">次の日へ ▶<small>襲撃なし</small></button>`}
       </div>
@@ -326,7 +355,12 @@ function renderOver() {
           .join('')}</div></div>`;
     }
   }
-  if ((g.phase === 'result' || g.phase === 'won' || g.phase === 'lost') && g.lastResult) {
+  if (g.phase === 'lost' && g.lostWhy === 'debt') {
+    h += `<div class="modal"><div class="box">
+      <h2>${g.day}日目、借金で倒れた</h2>
+      <div>借金 ${yen(g.debt)} が限度 ${yen(debtLimit(g))} を超えた状態が${DEBT_OVER_DAYS}日続いた</div>
+      <button class="cb go" data-act="retry">${g.day - 1}日目の始めからやり直す</button><button class="cb" data-act="reset">最初から</button></div></div>`;
+  } else if ((g.phase === 'result' || g.phase === 'won' || g.phase === 'lost') && g.lastResult) {
     const r = g.lastResult;
     const won = g.phase === 'won';
     const lost = g.phase === 'lost';
@@ -344,6 +378,7 @@ function renderOver() {
       ${lost ? '<div>負け。この日の始まり（発注から）やり直せます</div>' : `<div class="note">${minus.length ? minus.join(' ／ ') : '減点なし'}（S 90・A 75・B 55 点から）</div>
       <div>報酬 ${yen(r.reward)} ／ 名声 +${r.fame}（合計 ${g.fame}）</div>`}
       <div>倒した敵 ${r.kills}${r.drowned ? `（うち溺れた ${r.drowned}）` : ''}${r.sunk ? ` ／ 沈めた船 ${r.sunk}` : ''} ／ 奇襲 ${r.ambushes}回 ／ ${r.time}秒 ／ 弾 −${r.ammoUsed}発</div>
+      ${r.repaid ? `<div>借金を報酬から返した ${yen(r.repaid)}（残り ${yen(g.debt)}）</div>` : ''}
       ${r.recruits ? `<div>新兵の補充 ${r.recruits}人（${yen(r.recruitCost)}・練度が下がった）</div>` : ''}
       ${r.saved.length ? `<div>持ちこたえた：${r.saved.map(esc).join('、')}</div>` : ''}
       ${r.dead.length ? `<div style="color:var(--bad)">死んだ：${r.dead.map(esc).join('、')}</div>` : ''}
@@ -354,19 +389,28 @@ function renderOver() {
   }
   if (g.phase === 'build' && ui.modal === 'hire') h += hireHtml();
   if (g.phase === 'build' && ui.modal === 'lottery') h += lotteryHtml();
+  if (g.phase === 'build' && ui.modal === 'dispatch') h += dispatchHtml();
+  if (g.phase === 'build' && ui.modal === 'bank') h += bankHtml();
   if (g.phase === 'build' || g.phase === 'raid')
     h += `<div class="nav"><button class="tb" data-act="zoom" data-z="-1">−</button><button class="tb" data-act="zoom" data-z="0">全体</button><button class="tb" data-act="zoom" data-z="1">＋</button></div>`;
   over.innerHTML = h;
 }
 
+function morningHtml() {
+  if (!g.morning.length) return '';
+  return `<div class="morning">${g.morning.map((m) => `<div>${esc(m)}</div>`).join('')}</div>`;
+}
 function forecastHtml() {
+  return morningHtml() + forecastCore();
+}
+function forecastCore() {
   const tomorrow = g.day + 1 <= g.lastDay ? (isRaidDay(g, g.day + 1) ? (isBigRaid(g.day + 1) ? '大襲撃' : '小襲撃あり') : '襲撃なし') : '—';
   if (!isRaidDay(g)) {
     const nd = nextRaidDay(g);
     return `今日は襲撃なし（収入 ${yen(dailyIncome(g.day + 1))} は明日の朝）<br>明日：<b>${tomorrow}</b>${nd ? `<br>次の襲撃 ${nd}日目` : ''}`;
   }
   const f = forecast(g);
-  return `今夜の予報（諜報：中）<br>${f.big ? '<b>大襲撃・隊長が来る</b>' : '小襲撃'} ／ 規模 <b>${f.size}</b> ／ <b>${f.lean}</b><br>敵 ${f.kinds.join('・')}／船 ${f.boats.join('・')}${f.fresh.length ? `<br><b>新しい敵：${f.fresh.join('・')}</b>` : ''}<br>明日：${tomorrow}`;
+  return `今夜の予報（${f.scouted ? '偵察済み' : '諜報：中'}）<br>${f.big ? '<b>大襲撃・隊長が来る</b>' : '小襲撃'} ／ 規模 <b>${f.size}</b> ／ <b>${f.lean}</b><br>敵 ${f.kinds.join('・')}／船 ${f.boats.join('・')}${f.fresh.length ? `<br><b>新しい敵：${f.fresh.join('・')}</b>` : ''}<br>明日：${tomorrow}`;
 }
 const fanText = (w: keyof typeof WEAPONS) => {
   const x = WEAPONS[w];
@@ -384,6 +428,48 @@ function hireHtml() {
       )
       .join('')}</div>
     <button class="cb" data-act="closeModal">やめる</button></div></div>`;
+}
+const OUTCOME_TEXT = { safe: '無傷', minor: '部下1人けが', bad: '部下2人と隊長けが・報酬半分' };
+function dispatchHtml() {
+  const home = g.soldiers.filter((s) => s.state !== 'dead');
+  const rows = g.offers
+    .map((o, i) => {
+      const m = MISSIONS[o.kind];
+      const head = `<b>${m.name} ${'★'.repeat(o.star)}</b> 報酬 ${yen(o.reward)} ／ 必要な強さ ${STAR_NEED[o.star]}<small>${m.note}</small>`;
+      if (o.squadId !== null) {
+        const s = g.soldiers.find((x) => x.id === o.squadId);
+        const p = s ? predict(strengthOf(s), o.need) : null;
+        return `<div class="offer taken">${head}<div class="row"><span class="note">${s ? `${esc(s.name)}隊（強さ${strengthOf(s)}）→ ${OUTCOME_TEXT[p!.outcome]}` : ''}</span>
+          <button class="cb" data-act="recall" data-i="${i}">取り消す</button></div></div>`;
+      }
+      const btns = home
+        .map((s) => {
+          const ok = canSend(g, s);
+          const st = strengthOf(s);
+          const p = predict(st, o.need);
+          return `<button class="cb pick ${p.outcome}" data-act="send" data-i="${i}" data-id="${s.id}" ${ok ? '' : 'disabled'}>${esc(s.name)}隊 強さ${st}<small>${ok ? OUTCOME_TEXT[p.outcome] : isOut(g, s) ? awayText(s) : '出せない'}</small></button>`;
+        })
+        .join('');
+      return `<div class="offer">${head}<div class="row">${btns}</div></div>`;
+    })
+    .join('');
+  const raidNote = isRaidDay(g) ? '今夜は襲撃。出した部隊は守りにいない' : '今日は襲撃なし';
+  return `<div class="modal"><div class="box wide">
+    <h2>派遣（${g.day}日目の依頼）</h2>
+    <div class="note">${g.offers.length ? `${raidNote}。強さ＝等級＋練度＋人数。けがは2日休み。今日の建築のあいだは取り消せる` : '大襲撃の日は依頼が来ない'}</div>
+    ${rows}
+    <button class="cb" data-act="closeModal">閉じる</button></div></div>`;
+}
+function bankHtml() {
+  const lim = debtLimit(g);
+  return `<div class="modal"><div class="box">
+    <h2>借金（今 ${yen(g.debt)} ／ 限度 ${yen(lim)}）</h2>
+    <div class="note">利子は毎朝1%。大襲撃の報酬から自動で返す。限度は本部レベルで上がる。限度を超えた状態が${DEBT_OVER_DAYS}日続くと負け${g.overDays ? `（いま${g.overDays}日目）` : ''}</div>
+    <div class="row">
+      <button class="cb" data-act="borrow" ${canBorrow(g) ? '' : 'disabled'}>${yen(DEBT_STEP)} 借りる</button>
+      <button class="cb" data-act="repay" ${canRepay(g) ? '' : 'disabled'}>${yen(Math.min(DEBT_STEP, g.debt || DEBT_STEP))} 返す</button>
+    </div>
+    <button class="cb" data-act="closeModal">閉じる</button></div></div>`;
 }
 function lotteryHtml() {
   const o = lotteryOdds(0);
@@ -483,6 +569,26 @@ app.addEventListener('click', (ev) => {
     case 'closeModal':
       ui.modal = null;
       break;
+    case 'dispatch':
+      ui.modal = 'dispatch';
+      ui.pop = null;
+      break;
+    case 'bank':
+      ui.modal = 'bank';
+      ui.pop = null;
+      break;
+    case 'send':
+      if (dispatch(g, Number(el.dataset.i), Number(el.dataset.id))) ui.sel = null;
+      break;
+    case 'recall':
+      recall(g, Number(el.dataset.i));
+      break;
+    case 'borrow':
+      borrow(g);
+      break;
+    case 'repay':
+      repay(g);
+      break;
     case 'stowAll': {
       const n = stowAll(g);
       fixPosts(g);
@@ -504,9 +610,9 @@ app.addEventListener('click', (ev) => {
       ui.pop = null;
       ui.sel = null;
       ui.item = null;
-      if (nextDay(g)) {
+      if (nextDay(g) && g.phase === 'build') {
         markDayStart(g);
-        say(`${g.day}日目。収入 ${yen(dailyIncome(g.day))}`);
+        if (g.phase === 'build') say(`${g.day}日目。収入 ${yen(dailyIncome(g.day))}`);
       }
       break;
     case 'retry':
@@ -540,7 +646,7 @@ app.addEventListener('click', (ev) => {
       nextDay(g);
       ui.item = null;
       save();
-      markDayStart(g);
+      if (g.phase === 'build') markDayStart(g);
       break;
     case 'reset': {
       if (g.phase === 'build') {
@@ -642,7 +748,7 @@ function fitAll() {
 }
 function zoomBy(k: number, px: number, py: number) {
   const before = toGrid(px, py);
-  view.tw = Math.max(fitTw * 0.8, Math.min(fitTw * 3, view.tw * k));
+  view.tw = Math.max(fitTw * 0.8, Math.min(Math.max(fitTw * 6, 110), view.tw * k));
   const after = toGrid(px, py);
   cam.x += before.x - after.x;
   cam.y += before.y - after.y;

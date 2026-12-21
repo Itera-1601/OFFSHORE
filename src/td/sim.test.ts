@@ -49,6 +49,19 @@ import {
   WEAPONS,
   BOATS,
   DIR_NAMES,
+  dispatch,
+  recall,
+  departAll,
+  strengthOf,
+  predict,
+  makeOffers,
+  missionBase,
+  dailyIncome,
+  borrow,
+  repay,
+  debtLimit,
+  MISSIONS,
+  STAR_NEED,
   type Game,
 } from './sim';
 const BOATS_NAME = (k: keyof typeof BOATS) => BOATS[k].name;
@@ -83,7 +96,27 @@ function react(g: Game) {
   if (s.post.x !== spot.x || s.post.y !== spot.y) issue(g, { type: 'move', soldierId: s.id, x: spot.x, y: spot.y });
 }
 
-function playAll(seed: number) {
+/** ふつうのプレイヤーのつもりで派遣する：無傷で済む依頼だけ、報酬の高い順に、足りる中で一番弱い部隊を出す。
+ *  襲撃の日は1部隊だけ出す。長期契約は、留守のあいだに襲撃がなく、次の大襲撃までに帰るものだけ */
+function autoDispatch(g: Game) {
+  const alive = g.soldiers.filter((s) => s.state === 'ok').length;
+  const keep = isRaidDay(g) ? alive - 1 : 0;
+  let earned = 0;
+  const order = g.offers.map((o, i) => ({ o, i })).sort((a, b) => b.o.reward - a.o.reward);
+  for (const { o, i } of order) {
+    const home = g.soldiers.filter((s) => s.state === 'ok' && s.away === 0 && !g.offers.some((x) => x.squadId === s.id));
+    if (home.length <= keep) break;
+    const bigDay = Math.ceil(g.day / 10) * 10;
+    if (g.day + MISSIONS[o.kind].days > bigDay) continue;
+    // 長期契約は、留守のあいだに襲撃がないときだけ（襲撃の日の朝に帰るのはよい）
+    if (MISSIONS[o.kind].days > 1 && g.raidDays.some((d) => d > g.day && d < g.day + MISSIONS[o.kind].days)) continue;
+    const s = home.filter((x) => predict(strengthOf(x), o.need).outcome === 'safe').sort((a, b) => strengthOf(a) - strengthOf(b))[0];
+    if (s && dispatch(g, i, s.id)) earned += o.reward;
+  }
+  return earned;
+}
+
+function playAll(seed: number, send = true) {
   const g = newGame(seed);
   const deaths: number[] = [];
   const times: number[] = [];
@@ -92,7 +125,14 @@ function playAll(seed: number) {
   let recruits = 0;
   let pins = 0;
   let sunk = 0;
+  let earned = 0;
+  let sent = 0;
   while (g.phase === 'build') {
+    if (send) {
+      const e = autoDispatch(g);
+      earned += e;
+      sent += g.offers.filter((o) => o.squadId !== null).length;
+    }
     if (!isRaidDay(g)) {
       nextDay(g);
       continue;
@@ -109,7 +149,7 @@ function playAll(seed: number) {
     sunk += r.sunk;
     if ((g.phase as string) === 'result') nextDay(g);
   }
-  return { g, deaths, times, ambushes, recruits, pins, grades, sunk };
+  return { g, deaths, times, ambushes, recruits, pins, grades, sunk, earned, sent };
 }
 
 describe('TD試作（斜め見下ろし）のシミュレーション', () => {
@@ -435,6 +475,76 @@ describe('TD試作（斜め見下ろし）のシミュレーション', () => {
     expect(WEAPONS.sniper.half * 2).toBe(20);
   });
 
+  it('派遣：毎朝3件。大襲撃の日は来ない。出した部隊はその日の襲撃にいない', () => {
+    const g = newGame(3);
+    expect(g.offers.length).toBe(3);
+    const big = newGame(3);
+    big.day = 10;
+    expect(makeOffers(big).length).toBe(0);
+    const s = g.soldiers[0];
+    expect(dispatch(g, 0, s.id)).toBe(true);
+    expect(dispatch(g, 1, s.id)).toBe(false); // 同じ部隊は2件に出せない
+    expect(recall(g, 0)).toBe(true);
+    expect(dispatch(g, 0, s.id)).toBe(true);
+    while (!isRaidDay(g)) {
+      nextDay(g);
+      g.offers.forEach((_, i) => recall(g, i));
+    }
+    if (g.soldiers[0].away === 0) dispatch(g, 0, g.soldiers[0].id);
+    const out = g.offers.find((o) => o.squadId !== null);
+    if (out) {
+      startRaid(g);
+      expect(g.soldiers.some((x) => x.id === out.squadId)).toBe(false);
+    }
+  });
+
+  it('任務の結果は強さと必要な強さの差で決まる', () => {
+    expect(predict(7, 7).outcome).toBe('safe');
+    expect(predict(6, 7).outcome).toBe('minor');
+    expect(predict(5, 7).outcome).toBe('minor');
+    expect(predict(4, 7).outcome).toBe('bad');
+    expect(predict(4, 7).rewardMult).toBe(0.5);
+    expect(STAR_NEED.slice(1)).toEqual([5, 7, 9, 11, 13]);
+    expect(missionBase(1)).toBe(77);
+    expect(dailyIncome(1)).toBe(55);
+  });
+
+  it('足りない任務に出すと、部下がけがをして2日休む。帰ると報酬が入る', () => {
+    const g = newGame(5);
+    const s = g.soldiers[0];
+    g.offers = [{ kind: 'escort', star: 3, need: strengthOf(s) + 1, reward: 200, squadId: null }];
+    dispatch(g, 0, s.id);
+    const day = g.day;
+    const m0 = g.money;
+    const before = s.members;
+    // 襲撃のない日として進める
+    g.raidDays = g.raidDays.filter((d) => d !== day);
+    departAll(g);
+    expect(s.away).toBe(day + 1);
+    nextDay(g);
+    expect(s.away).toBe(0);
+    expect(s.members).toBe(before - 1);
+    expect(s.hurtMembers).toBe(1);
+    expect(g.money).toBeGreaterThanOrEqual(m0 + 200 + dailyIncome(g.day));
+    g.raidDays = g.raidDays.filter((d) => d > g.day + 3);
+    nextDay(g);
+    nextDay(g);
+    expect(s.members).toBe(before);
+    expect(s.hurtMembers).toBe(0);
+  });
+
+  it('借金：限度まで借りられ、利子は毎朝1%', () => {
+    const g = newGame(2);
+    g.raidDays = [];
+    let n = 0;
+    while (borrow(g)) n++;
+    expect(n * 100).toBe(debtLimit(g));
+    expect(repay(g)).toBe(true);
+    const d = g.debt;
+    nextDay(g);
+    expect(g.debt).toBe(d + Math.ceil(d * 0.01));
+  });
+
   it('ふつうに建てれば序盤はしのげる（バランスの目安）', () => {
     const N = 40;
     let won = 0;
@@ -448,8 +558,12 @@ describe('TD試作（斜め見下ろし）のシミュレーション', () => {
     let sunk = 0;
     const gradeCount: Record<string, number> = {};
     let fame = 0;
+    let earned = 0;
+    let sent = 0;
     for (let seed = 1; seed <= N; seed++) {
       const r = playAll(seed);
+      earned += r.earned;
+      sent += r.sent;
       sunk += r.sunk;
       for (const k of r.grades) gradeCount[k] = (gradeCount[k] ?? 0) + 1;
       if (r.g.phase === 'won') fame += r.g.fame;
@@ -464,7 +578,7 @@ describe('TD試作（斜め見下ろし）のシミュレーション', () => {
     }
     const avgT = times.reduce((a, b) => a + b, 0) / times.length;
     console.log(
-      `[TD試作] ${N}回中 ${won}回クリア / 負けた日 ${JSON.stringify(lostDays.sort((a, b) => a - b))} / 1回あたり死者 ${(deaths / N).toFixed(1)}人 / 襲撃の長さ 平均${avgT.toFixed(0)}秒 / 襲撃1回あたり 奇襲${(amb / days).toFixed(1)}回・新兵${(rec / days).toFixed(1)}人・伏せた敵${(pin / days).toFixed(1)}回・沈めた船${(sunk / days).toFixed(1)} / 評価 ${JSON.stringify(gradeCount)} / クリア時の名声 平均${(fame / Math.max(1, won)).toFixed(1)}`,
+      `[TD試作] ${N}回中 ${won}回クリア / 負けた日 ${JSON.stringify(lostDays.sort((a, b) => a - b))} / 1回あたり死者 ${(deaths / N).toFixed(1)}人 / 襲撃の長さ 平均${avgT.toFixed(0)}秒 / 襲撃1回あたり 奇襲${(amb / days).toFixed(1)}回・新兵${(rec / days).toFixed(1)}人・伏せた敵${(pin / days).toFixed(1)}回・沈めた船${(sunk / days).toFixed(1)} / 評価 ${JSON.stringify(gradeCount)} / クリア時の名声 平均${(fame / Math.max(1, won)).toFixed(1)} / 派遣 1回あたり${(sent / N).toFixed(1)}件・任務の報酬${(earned / N).toFixed(0)}`,
     );
     expect(lostDays.every((d) => d > 5)).toBe(true);
     expect(won).toBeGreaterThan(N * 0.25);

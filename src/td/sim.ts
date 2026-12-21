@@ -138,6 +138,12 @@ export interface Soldier {
   drill: number;
   /** この時刻（襲撃の経過秒）まで、敵に位置がバレている */
   revealUntil: number;
+  /** 任務・けがで要塞にいない。この日の朝に戻る（0 なら要塞にいる） */
+  away: number;
+  awayWhy: 'mission' | 'hurt' | null;
+  /** けがで休んでいる部下の数と、戻る日の朝 */
+  hurtMembers: number;
+  hurtBack: number;
   /** 持ち場（建築で決める・移すで変わる） */
   post: { x: number; y: number };
   x: number;
@@ -314,7 +320,7 @@ export interface Raid {
 }
 
 export interface Game {
-  version: 6;
+  version: 7;
   seed: number;
   day: number;
   lastDay: number;
@@ -344,6 +350,21 @@ export interface Game {
   lastResult: DayResult | null;
   /** 指示が届くまでの秒数 */
   delay: number;
+  /** 今日の依頼（毎朝3件） */
+  offers: Offer[];
+  /** 出ている任務 */
+  missions: Mission[];
+  /** 襲撃のあいだ、要塞にいない部隊（任務・けが）をよけておく */
+  benched: Soldier[];
+  /** 借金と、限度を超えた日数 */
+  debt: number;
+  overDays: number;
+  /** 偵察で予報が正確になった襲撃の日 */
+  scoutedFor: number;
+  /** 朝の知らせ（任務から帰った・けがが治った・利子） */
+  morning: string[];
+  /** 負けた理由（借金なら 'debt'） */
+  lostWhy: 'debt' | null;
 }
 
 export type Grade = 'S' | 'A' | 'B' | 'C' | 'D';
@@ -368,6 +389,8 @@ export interface DayResult {
   dead: string[];
   saved: string[];
   time: number;
+  /** 大襲撃の報酬から自動で返した借金 */
+  repaid: number;
 }
 
 const NAMES = ['ケン', 'ロイ', 'サラ', 'ミナ', 'ジョー', 'ダン', 'アン', 'リョウ', 'ミオ', 'テツ', 'ユキ', 'ハル', 'ソラ', 'カイ', 'ノア', 'レン', 'エマ', 'ジン', 'ルカ', 'ナナ'];
@@ -424,6 +447,10 @@ function fromCandidate(g: Game, c: Candidate): Soldier {
     regen: 0,
     drill: 0,
     revealUntil: -1,
+    away: 0,
+    awayWhy: null,
+    hurtMembers: 0,
+    hurtBack: 0,
     post,
     x: post.x + 0.5,
     y: post.y + 0.5,
@@ -468,7 +495,7 @@ export function makeSchedule(seed: number, lastDay: number) {
 export function newGame(seed = 1): Game {
   const lastDay = 30;
   const g: Game = {
-    version: 6,
+    version: 7,
     seed,
     day: 1,
     lastDay,
@@ -491,10 +518,19 @@ export function newGame(seed = 1): Game {
     hires: 0,
     lastResult: null,
     delay: 0,
+    offers: [],
+    missions: [],
+    benched: [],
+    debt: 0,
+    overDays: 0,
+    scoutedFor: 0,
+    morning: [],
+    lostWhy: null,
   };
   const r = rng(seed * 7919);
   // 最初は4部隊（アサルト2・ショットガン・スナイパー）
   for (const w of ['assault', 'shotgun', 'assault', 'sniper'] as Weapon[]) g.soldiers.push(newSoldier(g, r, w));
+  g.offers = makeOffers(g);
   return g;
 }
 
@@ -569,14 +605,21 @@ export function forecast(g: Game, day = g.day) {
   const r = rng(g.seed * 1000 + day + 313);
   const top = DIRS.slice().sort((a, b) => p.count[b] - p.count[a])[0];
   const even = p.count[top] < p.total * 0.35;
-  const miss = r.next() < FORECAST_MISS;
+  const scouted = g.scoutedFor === day;
+  const miss = !scouted && r.next() < FORECAST_MISS;
   const guess = miss ? ((top + 1 + r.int(0, 2)) % 4) : top;
-  const lean = even && !miss ? '方角はつかめない' : `${DIR_NAMES[guess]}が多いらしい`;
+  // 偵察済みなら外れず、方角ごとの割合も出す
+  const lean = scouted
+    ? DIRS.filter((d) => p.count[d] > 0)
+        .sort((a, b) => p.count[b] - p.count[a])
+        .map((d) => `${DIR_NAMES[d]}${Math.round((p.count[d] / Math.max(1, p.count.reduce((x, y) => x + y, 0))) * 100)}%`)
+        .join('・')
+    : even && !miss ? '方角はつかめない' : `${DIR_NAMES[guess]}が多いらしい`;
   const fresh: string[] = [];
   if (day >= SHIELD_FROM && !g.raidDays.some((d) => d < day && d >= SHIELD_FROM)) fresh.push('盾兵');
   if (day >= SNIPER_FROM && !g.raidDays.some((d) => d < day && d >= SNIPER_FROM)) fresh.push('狙撃兵');
   if (day === ARMORED_FROM) fresh.push('装甲艇');
-  return { size, lean, big: p.big, kinds: p.kinds.map((k) => ENEMY_NAMES[k]), boats: p.boatKinds.map((k) => BOATS[k].name), fresh };
+  return { size, lean, scouted, big: p.big, kinds: p.kinds.map((k) => ENEMY_NAMES[k]), boats: p.boatKinds.map((k) => BOATS[k].name), fresh };
 }
 
 export function enemyMaxHp(day: number, kind: EnemyKind, captain: boolean) {
@@ -828,7 +871,11 @@ export function setPost(g: Game, id: number, x: number, y: number) {
 
 export function startRaid(g: Game) {
   if (g.phase !== 'build') return;
+  departAll(g);
   const plan = planRaid(g);
+  // 任務・けがで出ている部隊は、襲撃のあいだよけておく
+  g.benched = g.soldiers.filter((s) => s.away > 0);
+  g.soldiers = g.soldiers.filter((s) => s.away === 0);
   for (const s of g.soldiers) {
     s.face = outward(s.post);
     s.sweep = 0;
@@ -951,7 +998,9 @@ function recruit(g: Game, s: Soldier) {
 }
 
 /** 補充が必要か（部下が減っている、または隊長が傷んでいる） */
-export const needsResupply = (s: Soldier) => s.members < s.maxMembers || s.hp < soldierMaxHp(s);
+/** けがで休んでいる部下を除いた、今いられる部下の上限 */
+export const memberCap = (s: Soldier) => s.maxMembers - (s.hurtMembers ?? 0);
+export const needsResupply = (s: Soldier) => s.members < memberCap(s) || s.hp < soldierMaxHp(s);
 
 /** 本部のそばにいる補充中の部隊は、部下が戻り、隊長の傷も治る。その間は戦えない */
 function resupplyTick(g: Game, dt: number) {
@@ -960,7 +1009,7 @@ function resupplyTick(g: Game, dt: number) {
     if (dist(s, { x: s.post.x + 0.5, y: s.post.y + 0.5 }) > 0.3) continue;
     s.regen += dt;
     s.hp = Math.min(soldierMaxHp(s), s.hp + 10 * dt);
-    if (s.members < s.maxMembers && s.regen >= 2.5) {
+    if (s.members < memberCap(s) && s.regen >= 2.5) {
       s.regen = 0;
       if (!recruit(g, s)) {
         // お金がなければ、隊長の傷だけ治して戻る
@@ -1642,8 +1691,8 @@ export const FAME_BIG: Record<Grade, number> = { S: 5, A: 3, B: 2, C: 1, D: 0 };
 /** 襲撃の基本の報酬（C のとき）。小襲撃は大襲撃の3分の1 */
 export const bigReward = (day: number) => 600 + 60 * day;
 export const baseReward = (day: number) => (isBigRaid(day) ? bigReward(day) : Math.round(bigReward(day) / 3));
-/** 毎日の収入（任務の代わり。試作は派遣がないので決まった額） */
-export const dailyIncome = (day: number) => 120 + 12 * day;
+/** 毎日の決まった収入。残りは任務で稼ぐ（spec/dispatch.md） */
+export const dailyIncome = (day: number) => 50 + 5 * day;
 
 /** 100点からの減点で評価を出す */
 export function gradeRaid(r: { hqLoss: number; hqMax: number; structCost: number; lostMembers: number; leadersDown: number; ammoUsed: number; left: number }) {
@@ -1708,7 +1757,9 @@ function finishRaid(g: Game, lost: boolean, left = 0) {
     time: Math.round(raid.t),
   };
   if (lost) {
-    g.lastResult = { ...base, recruits: 0, recruitCost: 0 };
+    g.lastResult = { ...base, recruits: 0, recruitCost: 0, repaid: 0 };
+    g.soldiers.push(...g.benched);
+    g.benched = [];
     g.phase = 'lost';
     return;
   }
@@ -1736,29 +1787,264 @@ function finishRaid(g: Game, lost: boolean, left = 0) {
   g.money += reward;
   g.fame += fame;
   if (big) g.bigWins++;
+  // 借金は大襲撃の報酬から自動で返す
+  let repaid = 0;
+  if (big && g.debt > 0) {
+    repaid = Math.min(g.debt, reward, g.money);
+    g.debt -= repaid;
+    g.money -= repaid;
+  }
   let recruits = 0;
   let recruitCostSum = 0;
   for (const s of alive(g))
-    while (s.members < s.maxMembers) {
+    while (s.members < memberCap(s)) {
       const c = recruit(g, s);
       if (!c) break;
       recruits++;
       recruitCostSum += c;
     }
-  g.lastResult = { ...base, recruits, recruitCost: recruitCostSum };
+  g.lastResult = { ...base, recruits, recruitCost: recruitCostSum, repaid };
+  g.soldiers.push(...g.benched);
+  g.benched = [];
   g.phase = g.day >= g.lastDay ? 'won' : 'result';
 }
 
 /** 次の日へ。襲撃のあとの結果からでも、襲撃のない日の建築からでも進める。本部の体力は満タンに戻る */
 export function nextDay(g: Game) {
   if (g.phase !== 'result' && !(g.phase === 'build' && !isRaidDay(g))) return false;
+  departAll(g);
   g.day++;
   g.phase = 'build';
   g.raid = null;
   g.reports = [];
   g.hqHp = g.hqMax;
+  g.morning = [];
+  healAll(g);
+  settleMissions(g);
   g.money += dailyIncome(g.day);
+  // 利子：毎朝、借りている額の1%
+  if (g.debt > 0) {
+    const i = Math.ceil(g.debt * DEBT_RATE);
+    g.debt += i;
+    g.morning.push(`借金の利子 ${'$' + i}（借金 ${'$' + g.debt}）`);
+  }
+  if (g.debt > debtLimit(g)) {
+    g.overDays++;
+    g.morning.push(`借金が限度を超えている（${g.overDays}日目。3日続くと負け）`);
+    if (g.overDays >= DEBT_OVER_DAYS) {
+      g.phase = 'lost';
+      g.lostWhy = 'debt';
+      return true;
+    }
+  } else g.overDays = 0;
+  g.offers = makeOffers(g);
   return true;
+}
+
+/* ───────── 派遣（spec/dispatch.md） ───────── */
+
+export type MissionKind = 'escort' | 'pirates' | 'scout' | 'contract';
+export const MISSIONS: Record<MissionKind, { name: string; stars: [number, number]; mult: number; days: number; fame: number; weight: number; note: string }> = {
+  escort: { name: '護衛', stars: [1, 3], mult: 1.0, days: 1, fame: 0, weight: 35, note: '次の朝に帰る' },
+  pirates: { name: '海賊討伐', stars: [3, 5], mult: 1.3, days: 1, fame: 1, weight: 25, note: '名声＋1' },
+  scout: { name: '偵察', stars: [1, 2], mult: 0.5, days: 1, fame: 0, weight: 15, note: '次の襲撃の予報が正確になる' },
+  contract: { name: '長期契約', stars: [2, 4], mult: 3.6, days: 3, fame: 0, weight: 25, note: '3日後の朝に帰る' },
+};
+/** ★ごとに必要な強さと報酬の倍数 */
+export const STAR_NEED = [0, 5, 7, 9, 11, 13];
+export const STAR_MULT = [0, 0.6, 1.0, 1.5, 2.2, 3.0];
+/** 任務の基準額 */
+export const missionBase = (day: number) => 70 + 7 * day;
+/** 出るランクの上限：10日ごとに1つ上がる（1〜10日目 ★3） */
+export const maxStar = (day: number) => Math.min(5, 3 + Math.floor((day - 1) / 10));
+export const OFFERS_PER_DAY = 3;
+/** けがで休む日数 */
+export const HURT_DAYS = 2;
+/** 大成功の確率（運0）と倍率 */
+export const GREAT_P = 0.05;
+export const GREAT_MULT = 1.5;
+
+export interface Offer {
+  kind: MissionKind;
+  star: number;
+  reward: number;
+  need: number;
+  /** 受けた部隊（null なら受けていない） */
+  squadId: number | null;
+}
+export interface Mission {
+  kind: MissionKind;
+  star: number;
+  reward: number;
+  need: number;
+  squadId: number;
+  name: string;
+  back: number;
+  strength: number;
+  great: boolean;
+}
+
+/** 小隊の強さ：隊長の等級（D1〜S5）＋練度（1〜5）＋人数（けがをしていない人数・隊長を含む） */
+export const strengthOf = (s: Soldier) => RANKS.indexOf(gradeOf(s.stats)) + 1 + (s.drill + 1) + (s.state === 'ok' ? s.members + 1 : 0);
+
+export type Outcome = 'safe' | 'minor' | 'bad';
+/** 出す前に分かる結果 */
+export function predict(strength: number, need: number) {
+  const gap = strength - need;
+  const outcome: Outcome = gap >= 0 ? 'safe' : gap >= -2 ? 'minor' : 'bad';
+  return {
+    gap,
+    outcome,
+    hurtMembers: outcome === 'safe' ? 0 : outcome === 'minor' ? 1 : 2,
+    captainHurt: outcome === 'bad',
+    rewardMult: outcome === 'bad' ? 0.5 : 1,
+  };
+}
+
+/** 今日の依頼：その日の乱数で決まる。大襲撃の日は来ない */
+export function makeOffers(g: Game): Offer[] {
+  if (isBigRaid(g.day) || g.day > g.lastDay) return [];
+  const r = rng(g.seed * 1000 + g.day + 901);
+  const top = maxStar(g.day);
+  const kinds = (Object.keys(MISSIONS) as MissionKind[]).filter((k) => MISSIONS[k].stars[0] <= top);
+  const total = kinds.reduce((a, k) => a + MISSIONS[k].weight, 0);
+  const out: Offer[] = [];
+  for (let i = 0; i < OFFERS_PER_DAY; i++) {
+    let roll = r.next() * total;
+    let kind = kinds[0];
+    for (const k of kinds) {
+      roll -= MISSIONS[k].weight;
+      if (roll < 0) {
+        kind = k;
+        break;
+      }
+    }
+    const m = MISSIONS[kind];
+    const star = r.int(m.stars[0], Math.min(m.stars[1], top));
+    out.push({ kind, star, need: STAR_NEED[star], reward: Math.round(missionBase(g.day) * STAR_MULT[star] * m.mult), squadId: null });
+  }
+  return out;
+}
+
+/** 任務に出せる部隊：要塞にいて、倒れていない */
+export const canSend = (g: Game, s: Soldier) => g.phase === 'build' && s.state === 'ok' && s.away === 0 && !g.offers.some((o) => o.squadId === s.id);
+
+/** 依頼を受けて部隊を出す。その日の建築のあいだは取り消せる */
+export function dispatch(g: Game, offerIdx: number, squadId: number) {
+  const o = g.offers[offerIdx];
+  const s = g.soldiers.find((x) => x.id === squadId);
+  if (!o || !s || o.squadId !== null || !canSend(g, s)) return false;
+  o.squadId = s.id;
+  return true;
+}
+export function recall(g: Game, offerIdx: number) {
+  const o = g.offers[offerIdx];
+  if (!o || o.squadId === null || g.phase !== 'build') return false;
+  o.squadId = null;
+  return true;
+}
+/** 受けた依頼で出ている部隊か（建築のあいだ、まだ出発していない分も含む） */
+export const isOut = (g: Game, s: Soldier) => s.away > 0 || g.offers.some((o) => o.squadId === s.id);
+
+/** 依頼を受けた部隊を送り出す（建築が終わるとき＝襲撃の前か、次の日へ進むとき） */
+export function departAll(g: Game) {
+  if (g.phase !== 'build') return;
+  g.offers.forEach((o, i) => {
+    if (o.squadId === null) return;
+    const s = g.soldiers.find((x) => x.id === o.squadId);
+    if (!s) return;
+    const m = MISSIONS[o.kind];
+    const great = rng(g.seed * 1000 + g.day * 7 + i + 1203).next() < GREAT_P;
+    g.missions.push({ kind: o.kind, star: o.star, reward: o.reward, need: o.need, squadId: s.id, name: s.name, back: g.day + m.days, strength: strengthOf(s), great });
+    s.away = g.day + m.days;
+    s.awayWhy = 'mission';
+  });
+  g.offers = g.offers.map((o) => ({ ...o, squadId: o.squadId === null ? null : -1 }));
+}
+
+/** 帰ってきた任務の結果を出す */
+function settleMissions(g: Game) {
+  const done = g.missions.filter((m) => m.back <= g.day);
+  g.missions = g.missions.filter((m) => m.back > g.day);
+  for (const m of done) {
+    const s = g.soldiers.find((x) => x.id === m.squadId);
+    const p = predict(m.strength, m.need ?? STAR_NEED[m.star]);
+    const money = Math.round(m.reward * p.rewardMult * (m.great ? GREAT_MULT : 1));
+    g.money += money;
+    g.fame += MISSIONS[m.kind].fame;
+    const parts = [`${m.name}隊が${MISSIONS[m.kind].name}★${m.star}から帰った：${m.great ? '大成功！' : ''}${'$' + money}`];
+    if (MISSIONS[m.kind].fame) parts.push(`名声＋${MISSIONS[m.kind].fame}`);
+    if (m.kind === 'scout') {
+      g.scoutedFor = g.raidDays.find((d) => d >= g.day) ?? 0;
+      if (g.scoutedFor) parts.push(`${g.scoutedFor}日目の襲撃の予報が正確になった`);
+    }
+    if (s) {
+      s.away = 0;
+      s.awayWhy = null;
+      const n = Math.min(p.hurtMembers, s.members);
+      if (n) {
+        s.members -= n;
+        s.hurtMembers += n;
+        s.hurtBack = g.day + HURT_DAYS;
+        parts.push(`部下${n}人けが（${s.hurtBack}日目に戻る）`);
+      }
+      if (p.captainHurt) {
+        s.away = g.day + HURT_DAYS;
+        s.awayWhy = 'hurt';
+        parts.push(`隊長もけが。小隊ごと${s.away}日目まで休み`);
+      }
+    }
+    g.morning.push(parts.join(' ／ '));
+  }
+}
+
+/** けがが治った部下・隊長を戻す */
+function healAll(g: Game) {
+  for (const s of g.soldiers) {
+    if (s.hurtMembers > 0 && s.hurtBack <= g.day) {
+      s.members = Math.min(s.maxMembers, s.members + s.hurtMembers);
+      g.morning.push(`${s.name}隊の部下${s.hurtMembers}人のけがが治った`);
+      s.hurtMembers = 0;
+    }
+    if (s.awayWhy === 'hurt' && s.away <= g.day) {
+      s.away = 0;
+      s.awayWhy = null;
+      g.morning.push(`${s.name}隊の隊長のけがが治った`);
+    }
+  }
+}
+
+/* ───────── 借金 ───────── */
+
+export const DEBT_STEP = 100;
+export const DEBT_RATE = 0.01;
+export const DEBT_OVER_DAYS = 3;
+export const debtLimit = (g: Game) => 500 + 300 * (g.hqLv - 1);
+export const canBorrow = (g: Game) => g.phase === 'build' && g.debt + DEBT_STEP <= debtLimit(g);
+export function borrow(g: Game) {
+  if (!canBorrow(g)) return false;
+  g.debt += DEBT_STEP;
+  g.money += DEBT_STEP;
+  return true;
+}
+export const canRepay = (g: Game) => g.phase === 'build' && g.debt > 0 && g.money >= Math.min(DEBT_STEP, g.debt);
+export function repay(g: Game) {
+  if (!canRepay(g)) return false;
+  const v = Math.min(DEBT_STEP, g.debt);
+  g.debt -= v;
+  g.money -= v;
+  return true;
+}
+
+/** 前の版（version 6）のセーブを今の形にする */
+export function migrate(g: Game): Game {
+  const o = g as unknown as { version: number } & Partial<Game>;
+  if ((o.version as number) === 6) {
+    for (const s of g.soldiers) Object.assign(s, { away: 0, awayWhy: null, hurtMembers: 0, hurtBack: 0 });
+    Object.assign(g, { version: 7, missions: [], benched: [], debt: 0, overDays: 0, scoutedFor: 0, morning: [], lostWhy: null });
+    g.offers = makeOffers(g);
+  }
+  return g;
 }
 
 /* ───────── テストやバランス確認用 ───────── */
