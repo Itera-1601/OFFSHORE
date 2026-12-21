@@ -175,6 +175,8 @@ const ui = {
   log: false,
   paused: false,
   speed: 1,
+  /** 下の操作欄をしまっているか（覚えておく） */
+  folded: localStorage.getItem('offshore-td-folded') === '1',
 };
 let hint: { text: string; at: number } | null = null;
 const say = (text: string) => (hint = { text, at: performance.now() });
@@ -217,7 +219,7 @@ function renderTop() {
     <span class="chip">${yen(g.money)}</span>
     <span class="chip">弾 ${g.ammo}</span>
     <span class="chip">名声 ${g.fame}</span>${g.debt ? `<span class="chip ${g.debt > debtLimit(g) ? 'bad' : ''}">借金 ${yen(g.debt)}</span>` : ''}
-    <span class="sp"></span>${right}`;
+    <span class="sp"></span>${(g.phase === 'build' || g.phase === 'raid') && !ui.folded ? `<button class="tb" data-act="fold">▼ メニューをしまう</button>` : ''}${right}`;
 }
 
 /* ───────── 兵士の札 ───────── */
@@ -259,7 +261,23 @@ function selectedInfo() {
 }
 
 /* ───────── 下の操作欄 ───────── */
+function foldBtn() {
+  return `<button class="foldbtn" data-act="fold">${ui.folded ? '▲ メニュー' : '▼ しまう'}</button>`;
+}
 function renderCtrl() {
+  ctrl.classList.toggle('folded', ui.folded && (g.phase === 'build' || g.phase === 'raid') && !ui.modal);
+  if (ui.folded && !ui.modal && (g.phase === 'build' || g.phase === 'raid')) {
+    // しまっているときは細い帯だけ：開くボタンと、建築中は次へ進むボタン
+    const go =
+      g.phase === 'build'
+        ? isRaidDay(g)
+          ? `<button class="cb go" data-act="raid">襲撃へ ▶</button>`
+          : `<button class="cb go" data-act="rest">次の日へ ▶</button>`
+        : '';
+    const note = g.phase === 'raid' ? '部隊は地図でタップして選べる' : ui.item ? `${ui.item === 'sell' ? '売る' : ui.item === 'stow' ? 'しまう' : ITEMS[ui.item].name}を選んでいる` : '';
+    ctrl.innerHTML = `<div class="foldbar">${foldBtn()}<span class="note">${note}</span><span class="sp"></span>${go}</div>`;
+    return;
+  }
   if (g.phase === 'raid') {
     const raid = g.raid!;
     const fb = pending.fallback ?? raid.fallback;
@@ -568,6 +586,14 @@ app.addEventListener('click', (ev) => {
     }
     case 'closeModal':
       ui.modal = null;
+      break;
+    case 'fold':
+      ui.folded = !ui.folded;
+      try {
+        localStorage.setItem('offshore-td-folded', ui.folded ? '1' : '0');
+      } catch {
+        /* 覚えられなくても続ける */
+      }
       break;
     case 'dispatch':
       ui.modal = 'dispatch';

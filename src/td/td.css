@@ -121,3 +121,13 @@ button { font-family: inherit; font-size: inherit; color: inherit; }
 .nav { left: auto; right: 8px; bottom: 8px; }
 .fc { max-width: 52%; }
 .morning { font-size: .82em; line-height: 1.35; }
+/* 下の操作欄：少し小さく、しまえる */
+.ctrl { font-size: .9em; }
+.ctrl .cb { min-height: 2.2em; }
+.ctrl .col { padding: 3px 5px; gap: 3px; }
+.ctrl .squad { min-height: 3.6em; padding: 2px; }
+.ctrl .sc { width: 3.9em; height: 3.9em; }
+.foldbtn { flex: none; background: #0d2131; border: 2px solid #2f5a7a; color: var(--muted); padding: 0 .7em; min-height: 1.9em; }
+.ctrl .row:has(> .foldbtn:only-child) { justify-content: flex-end; }
+.foldbar { flex: 1; display: flex; align-items: center; gap: 6px; padding: 3px 6px; }
+.foldbar .cb.go { flex: none; padding: 0 1.2em; min-height: 2em; }
