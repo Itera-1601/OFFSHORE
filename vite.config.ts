@@ -1,4 +1,17 @@
 import { defineConfig } from 'vite';
+import { execSync } from 'node:child_process';
+
+/** 画面に出す版：コミットの短い番号と、ビルドした日時（パース時間） */
+const buildVersion = (() => {
+  let hash = 'dev';
+  try {
+    hash = execSync('git rev-parse --short HEAD').toString().trim();
+  } catch {
+    /* git がなければ dev */
+  }
+  const t = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(5, 16).replace('T', ' ');
+  return `${hash} ${t}`;
+})();
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import type { Plugin } from 'vite';
@@ -17,6 +30,7 @@ const tdManifest = (): Plugin => ({
 });
 
 export default defineConfig({
+  define: { __BUILD__: JSON.stringify(buildVersion) },
   base: './',
   plugins: [
     react(),

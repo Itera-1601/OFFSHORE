@@ -4,6 +4,11 @@
  * スマホ横向きでもタップだけで全部操作できる。1本指で動かす・2本指で拡大縮小。
  */
 import './td.css';
+import { registerSW } from 'virtual:pwa-register';
+
+declare const __BUILD__: string;
+/** 画面に出す版（コミットの番号とビルドの日時） */
+const BUILD = typeof __BUILD__ === 'string' ? __BUILD__ : 'dev';
 import {
   AMMO_PACK,
   BOATS,
@@ -212,7 +217,7 @@ function renderTop() {
     g.phase === 'raid'
       ? `<button class="tb ${ui.paused ? 'on' : ''}" data-act="pause">${ui.paused ? '▶' : '⏸'}</button>
          <button class="tb ${ui.speed === 2 ? 'on' : ''}" data-act="speed">×2</button>`
-      : `<button class="tb" data-act="reset">最初から</button>`;
+      : `<span class="ver">版 ${BUILD}</span><button class="tb" data-act="reset">最初から</button>`;
   topEl.innerHTML = `
     <span class="chip date">${g.day}日目 / ${g.lastDay}</span>${phase}
     <span class="chip">本部Lv${g.hqLv} <span class="hpbar"><b style="width:${hp}%"></b></span></span>
@@ -1823,3 +1828,20 @@ async function boot() {
   requestAnimationFrame(loop);
 }
 boot();
+
+/* 新しい版が出たら、自動で入れ替えて読み直す（ホーム画面から開いたときに古い版が残らないように） */
+try {
+  registerSW({
+    immediate: true,
+    onRegisteredSW(_url, reg) {
+      if (!reg) return;
+      // 開いたままでも1分ごと、また画面に戻ってきたときに新しい版を確かめる
+      setInterval(() => reg.update().catch(() => undefined), 60_000);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') reg.update().catch(() => undefined);
+      });
+    },
+  });
+} catch {
+  /* Service Worker が使えない環境では無視 */
+}
